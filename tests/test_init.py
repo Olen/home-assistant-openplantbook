@@ -24,7 +24,7 @@ from custom_components.openplantbook.const import (
 )
 from custom_components.openplantbook.plantbook_exception import OpenPlantbookException
 
-from .ha_common import MockConfigEntry
+from .ha_common import AiohttpClientMocker, MockConfigEntry
 
 
 def _make_detail_side_effect():
@@ -578,167 +578,191 @@ class TestImageDownload:
             title="Openplantbook API",
         )
 
+    @staticmethod
+    def serve_image_url(mock_api: MagicMock, image_url: str) -> None:
+        """Make OpenPlantbook return a plant with the given image URL."""
+        mock_api.async_plant_detail_get = AsyncMock(
+            return_value={
+                "pid": "monstera deliciosa",
+                "display_pid": "Monstera deliciosa",
+                "image_url": image_url,
+            }
+        )
+
+    @staticmethod
+    async def get_plant(
+        hass: HomeAssistant, entry: MockConfigEntry, download_dir
+    ) -> dict:
+        """Set up the entry with download_dir as image folder and fetch one plant."""
+        entry.add_to_hass(hass)
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, FLOW_DOWNLOAD_PATH: str(download_dir)}
+        )
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        hass.data[DOMAIN][ATTR_SPECIES].clear()
+        return await hass.services.async_call(
+            DOMAIN,
+            OPB_SERVICE_GET,
+            {"species": "monstera deliciosa"},
+            blocking=True,
+            return_response=True,
+        )
+
     async def test_get_plant_downloads_image(
         self,
         hass: HomeAssistant,
         mock_config_entry_with_download: MockConfigEntry,
         mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
         tmp_path,
     ) -> None:
         """Test get_plant downloads image when enabled and rewrites URL."""
-        # Use a real temp directory under www/ so the /local/ rewrite works
+        # A real folder under www/ so the /local/ rewrite works
         download_dir = tmp_path / "www" / "images" / "plants"
         download_dir.mkdir(parents=True)
-
-        mock_config_entry_with_download.add_to_hass(hass)
-        hass.config_entries.async_update_entry(
-            mock_config_entry_with_download,
-            options={
-                **mock_config_entry_with_download.options,
-                FLOW_DOWNLOAD_PATH: str(download_dir),
-            },
+        aioclient_mock.get(
+            "https://example.com/monstera.jpg",
+            content=b"fake image data",
+            headers={"Content-Type": "image/jpeg"},
         )
 
-        mock_resp = AsyncMock()
-        mock_resp.status = 200
-        mock_resp.read = AsyncMock(return_value=b"fake image data")
+        result = await self.get_plant(
+            hass, mock_config_entry_with_download, download_dir
+        )
 
-        mock_session = MagicMock()
-        mock_session.get = AsyncMock(return_value=mock_resp)
-
-        with patch(
-            "custom_components.openplantbook.async_get_clientsession",
-            return_value=mock_session,
-        ):
-            await hass.config_entries.async_setup(
-                mock_config_entry_with_download.entry_id
-            )
-            await hass.async_block_till_done()
-
-            hass.data[DOMAIN][ATTR_SPECIES].clear()
-
-            result = await hass.services.async_call(
-                DOMAIN,
-                OPB_SERVICE_GET,
-                {"species": "monstera deliciosa"},
-                blocking=True,
-                return_response=True,
-            )
-
-        assert result is not None
-        # The image_url should be rewritten to a /local/ path
-        assert result.get(ATTR_IMAGE, "").startswith("/local/")
-        # Verify the file was actually written
-        downloaded_file = download_dir / "monstera.jpg"
-        assert downloaded_file.exists()
-        assert downloaded_file.read_bytes() == b"fake image data"
+        assert result[ATTR_IMAGE] == "/local/images/plants/monstera.jpg"
+        assert (download_dir / "monstera.jpg").read_bytes() == b"fake image data"
 
     async def test_get_plant_creates_missing_image_folder(
         self,
         hass: HomeAssistant,
         mock_config_entry_with_download: MockConfigEntry,
         mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
         tmp_path,
     ) -> None:
         """An image folder removed after setup is created again on download."""
         download_dir = tmp_path / "www" / "images" / "plants"
-
-        mock_config_entry_with_download.add_to_hass(hass)
-        hass.config_entries.async_update_entry(
-            mock_config_entry_with_download,
-            options={
-                **mock_config_entry_with_download.options,
-                FLOW_DOWNLOAD_PATH: str(download_dir),
-            },
+        aioclient_mock.get(
+            "https://example.com/monstera.jpg",
+            content=b"fake image data",
+            headers={"Content-Type": "image/jpeg"},
         )
 
-        mock_resp = AsyncMock()
-        mock_resp.status = 200
-        mock_resp.read = AsyncMock(return_value=b"fake image data")
-        mock_session = MagicMock()
-        mock_session.get = AsyncMock(return_value=mock_resp)
-
-        with patch(
-            "custom_components.openplantbook.async_get_clientsession",
-            return_value=mock_session,
-        ):
-            await hass.config_entries.async_setup(
-                mock_config_entry_with_download.entry_id
-            )
-            await hass.async_block_till_done()
-            hass.data[DOMAIN][ATTR_SPECIES].clear()
-
-            result = await hass.services.async_call(
-                DOMAIN,
-                OPB_SERVICE_GET,
-                {"species": "monstera deliciosa"},
-                blocking=True,
-                return_response=True,
-            )
+        result = await self.get_plant(
+            hass, mock_config_entry_with_download, download_dir
+        )
 
         assert (download_dir / "monstera.jpg").read_bytes() == b"fake image data"
-        assert result.get(ATTR_IMAGE, "").startswith("/local/")
+        assert result[ATTR_IMAGE].startswith("/local/")
 
     async def test_get_plant_image_filename_ignores_query_string(
         self,
         hass: HomeAssistant,
         mock_config_entry_with_download: MockConfigEntry,
         mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
         tmp_path,
     ) -> None:
         """A cache-busting query string in the image URL must not leak into the filename."""
         download_dir = tmp_path / "www" / "images" / "plants"
         download_dir.mkdir(parents=True)
-
-        mock_config_entry_with_download.add_to_hass(hass)
-        hass.config_entries.async_update_entry(
-            mock_config_entry_with_download,
-            options={
-                **mock_config_entry_with_download.options,
-                FLOW_DOWNLOAD_PATH: str(download_dir),
-            },
+        self.serve_image_url(
+            mock_openplantbook_api, "https://example.com/monstera.jpg?v=abc123"
+        )
+        aioclient_mock.get(
+            "https://example.com/monstera.jpg?v=abc123",
+            content=b"fake image data",
+            headers={"Content-Type": "image/jpeg"},
         )
 
-        # OpenPlantbook serves cache-busted image URLs, e.g. ...jpg?v=abc123
-        mock_openplantbook_api.async_plant_detail_get = AsyncMock(
-            return_value={
-                "pid": "monstera deliciosa",
-                "display_pid": "Monstera deliciosa",
-                "image_url": "https://example.com/monstera.jpg?v=abc123",
-            }
+        result = await self.get_plant(
+            hass, mock_config_entry_with_download, download_dir
         )
 
-        mock_resp = AsyncMock()
-        mock_resp.status = 200
-        mock_resp.read = AsyncMock(return_value=b"fake image data")
-        mock_session = MagicMock()
-        mock_session.get = AsyncMock(return_value=mock_resp)
+        assert [p.name for p in download_dir.iterdir()] == ["monstera.jpg"]
+        assert result[ATTR_IMAGE] == "/local/images/plants/monstera.jpg"
 
-        with patch(
-            "custom_components.openplantbook.async_get_clientsession",
-            return_value=mock_session,
-        ):
-            await hass.config_entries.async_setup(
-                mock_config_entry_with_download.entry_id
+    @pytest.mark.parametrize(
+        "image_url",
+        [
+            "http://example.com/monstera.jpg",
+            "https://example.com/..%2F..%2Fsecrets.yaml",
+            "https://example.com/page.html",
+            "https://example.com/",
+        ],
+    )
+    async def test_get_plant_does_not_download_unusable_image_url(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_with_download: MockConfigEntry,
+        mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
+        tmp_path,
+        image_url: str,
+    ) -> None:
+        """Only https links to image files are downloaded; others keep the remote URL."""
+        download_dir = tmp_path / "www" / "images" / "plants"
+        download_dir.mkdir(parents=True)
+        self.serve_image_url(mock_openplantbook_api, image_url)
+
+        result = await self.get_plant(
+            hass, mock_config_entry_with_download, download_dir
+        )
+
+        assert aioclient_mock.call_count == 0
+        assert list(download_dir.iterdir()) == []
+        assert result[ATTR_IMAGE] == image_url
+
+    async def test_get_plant_does_not_save_a_non_image(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_with_download: MockConfigEntry,
+        mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
+        tmp_path,
+    ) -> None:
+        """A response that is not an image is not saved, and the remote URL is kept."""
+        download_dir = tmp_path / "www" / "images" / "plants"
+        download_dir.mkdir(parents=True)
+        aioclient_mock.get(
+            "https://example.com/monstera.jpg",
+            content=b"<html>router admin</html>",
+            headers={"Content-Type": "text/html"},
+        )
+
+        result = await self.get_plant(
+            hass, mock_config_entry_with_download, download_dir
+        )
+
+        assert list(download_dir.iterdir()) == []
+        assert result[ATTR_IMAGE] == "https://example.com/monstera.jpg"
+
+    async def test_get_plant_does_not_save_a_too_large_image(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_with_download: MockConfigEntry,
+        mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
+        tmp_path,
+    ) -> None:
+        """An image above the size limit is not saved, and the remote URL is kept."""
+        download_dir = tmp_path / "www" / "images" / "plants"
+        download_dir.mkdir(parents=True)
+        aioclient_mock.get(
+            "https://example.com/monstera.jpg",
+            content=b"x" * 11,
+            headers={"Content-Type": "image/jpeg"},
+        )
+
+        with patch("custom_components.openplantbook.MAX_IMAGE_BYTES", 10):
+            result = await self.get_plant(
+                hass, mock_config_entry_with_download, download_dir
             )
-            await hass.async_block_till_done()
-            hass.data[DOMAIN][ATTR_SPECIES].clear()
 
-            result = await hass.services.async_call(
-                DOMAIN,
-                OPB_SERVICE_GET,
-                {"species": "monstera deliciosa"},
-                blocking=True,
-                return_response=True,
-            )
-
-        # Filename is derived from the URL path only — query string is stripped.
-        assert (download_dir / "monstera.jpg").exists()
-        # No stray file carrying the query string was created.
-        saved = [p.name for p in download_dir.iterdir()]
-        assert saved == ["monstera.jpg"], saved
-        assert "?" not in result.get(ATTR_IMAGE, "")
-        assert "abc123" not in result.get(ATTR_IMAGE, "")
+        assert list(download_dir.iterdir()) == []
+        assert result[ATTR_IMAGE] == "https://example.com/monstera.jpg"
 
     async def test_get_plant_skips_existing_image(
         self,

@@ -11,6 +11,7 @@ try:
         async_fire_time_changed,
         mock_restore_cache_with_extra_data,
     )
+    from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
     OFFICIAL_TEST_PACKAGE = True
 except ImportError:
@@ -20,11 +21,15 @@ except ImportError:
         async_fire_time_changed,
         mock_restore_cache_with_extra_data,
     )
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMocker,
+    )
 
     OFFICIAL_TEST_PACKAGE = False
 
 __all__ = [
     "OFFICIAL_TEST_PACKAGE",
+    "AiohttpClientMocker",
     "MockConfigEntry",
     "async_capture_events",
     "async_fire_time_changed",
