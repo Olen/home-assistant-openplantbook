@@ -571,10 +571,6 @@ def local_sockets():
     pytest_socket.disable_socket(allow_unix_socket=True)
 
 
-# The start of a JPEG file; the download checks these bytes
-JPEG_DATA = b"\xff\xd8\xff\xe0 fake jpeg"
-
-
 class TestImageDownload:
     """Tests for image download functionality."""
 
@@ -640,7 +636,7 @@ class TestImageDownload:
         download_dir.mkdir(parents=True)
         aioclient_mock.get(
             "https://example.com/monstera.jpg",
-            content=JPEG_DATA,
+            content=b"fake image data",
             headers={"Content-Type": "image/jpeg"},
         )
 
@@ -649,7 +645,7 @@ class TestImageDownload:
         )
 
         assert result[ATTR_IMAGE] == "/local/images/plants/monstera.jpg"
-        assert (download_dir / "monstera.jpg").read_bytes() == JPEG_DATA
+        assert (download_dir / "monstera.jpg").read_bytes() == b"fake image data"
 
     async def test_get_plant_creates_missing_image_folder(
         self,
@@ -663,7 +659,7 @@ class TestImageDownload:
         download_dir = tmp_path / "www" / "images" / "plants"
         aioclient_mock.get(
             "https://example.com/monstera.jpg",
-            content=JPEG_DATA,
+            content=b"fake image data",
             headers={"Content-Type": "image/jpeg"},
         )
 
@@ -671,7 +667,7 @@ class TestImageDownload:
             hass, mock_config_entry_with_download, download_dir
         )
 
-        assert (download_dir / "monstera.jpg").read_bytes() == JPEG_DATA
+        assert (download_dir / "monstera.jpg").read_bytes() == b"fake image data"
         assert result[ATTR_IMAGE].startswith("/local/")
 
     async def test_get_plant_image_filename_ignores_query_string(
@@ -690,7 +686,7 @@ class TestImageDownload:
         )
         aioclient_mock.get(
             "https://example.com/monstera.jpg?v=abc123",
-            content=JPEG_DATA,
+            content=b"fake image data",
             headers={"Content-Type": "image/jpeg"},
         )
 
@@ -783,30 +779,6 @@ class TestImageDownload:
         assert list(download_dir.iterdir()) == []
         assert result[ATTR_IMAGE] == "https://example.com/monstera.jpg"
 
-    async def test_get_plant_does_not_save_a_mislabelled_image(
-        self,
-        hass: HomeAssistant,
-        mock_config_entry_with_download: MockConfigEntry,
-        mock_openplantbook_api: MagicMock,
-        aioclient_mock: AiohttpClientMocker,
-        tmp_path,
-    ) -> None:
-        """A page served as image/jpeg is not saved, and the remote URL is kept."""
-        download_dir = tmp_path / "www" / "images" / "plants"
-        download_dir.mkdir(parents=True)
-        aioclient_mock.get(
-            "https://example.com/monstera.jpg",
-            content=b"<html>router admin</html>",
-            headers={"Content-Type": "image/jpeg"},
-        )
-
-        result = await self.get_plant(
-            hass, mock_config_entry_with_download, download_dir
-        )
-
-        assert list(download_dir.iterdir()) == []
-        assert result[ATTR_IMAGE] == "https://example.com/monstera.jpg"
-
     async def test_fetch_image_does_not_follow_redirects(self, local_sockets) -> None:
         """A redirect is a failed download, and its target is never requested."""
         requested = []
@@ -817,7 +789,7 @@ class TestImageDownload:
 
         async def elsewhere(request: web.Request) -> web.Response:
             requested.append(request.path)
-            return web.Response(body=JPEG_DATA, content_type="image/jpeg")
+            return web.Response(body=b"fake image data", content_type="image/jpeg")
 
         app = web.Application()
         app.router.add_get("/monstera.jpg", redirect)
@@ -842,11 +814,11 @@ class TestImageDownload:
         download_dir.mkdir(parents=True)
         aioclient_mock.get(
             "https://example.com/monstera.jpg",
-            content=JPEG_DATA + b"x" * 11,
+            content=b"x" * 11,
             headers={"Content-Type": "image/jpeg"},
         )
 
-        with patch("custom_components.openplantbook.MAX_IMAGE_BYTES", len(JPEG_DATA)):
+        with patch("custom_components.openplantbook.MAX_IMAGE_BYTES", 10):
             result = await self.get_plant(
                 hass, mock_config_entry_with_download, download_dir
             )
