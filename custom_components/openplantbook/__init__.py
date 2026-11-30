@@ -270,6 +270,20 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate an old config entry to the current version."""
+    if entry.version > 1:
+        # Downgraded from a version this one cannot read.
+        return False
+    if entry.minor_version < 2:
+        # Entries from before the config flow set a unique_id get the client_id.
+        unique_id = entry.unique_id or entry.data[CONF_CLIENT_ID]
+        hass.config_entries.async_update_entry(
+            entry, unique_id=unique_id, minor_version=2
+        )
+    return True
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: OpenPlantbookConfigEntry
 ) -> bool:
@@ -286,13 +300,6 @@ async def async_setup_entry(
 
     if ATTR_SPECIES not in hass.data[DOMAIN]:
         hass.data[DOMAIN][ATTR_SPECIES] = {}
-
-    # Backfill a unique_id for entries created before this was set in the
-    # config flow, so existing installs also gain one (silences the repair
-    # warning for the entry). Done before the update listener is registered so
-    # it does not trigger an options-reload.
-    if entry.unique_id is None and (client_id := entry.data.get(CONF_CLIENT_ID)):
-        hass.config_entries.async_update_entry(entry, unique_id=client_id)
 
     if DATA_COMPONENT not in hass.data[DOMAIN]:
         # One EntityComponent owns all openplantbook.* entities for the life of

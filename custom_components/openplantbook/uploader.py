@@ -14,8 +14,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_CLIENT_ID,
     LIGHT_LUX,
-    PERCENTAGE,
     UnitOfConductivity,
+    UnitOfRatio,
     UnitOfTemperature,
 )
 from homeassistant.core import Event, HassJob, HomeAssistant, callback
@@ -120,7 +120,7 @@ def get_supported_state_value(state) -> tuple:
 
     # humidity
     elif current_measurement == "humidity":
-        validate_measurement(PERCENTAGE, (0, 100))
+        validate_measurement(UnitOfRatio.PERCENTAGE, (0, 100))
 
     # illuminance
     elif current_measurement == "illuminance":
@@ -128,7 +128,7 @@ def get_supported_state_value(state) -> tuple:
 
     # moisture
     elif current_measurement == "moisture":
-        validate_measurement(PERCENTAGE, (0, 100))
+        validate_measurement(UnitOfRatio.PERCENTAGE, (0, 100))
 
     # conductivity
     elif current_measurement == "conductivity":

@@ -11,7 +11,7 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
@@ -30,7 +30,9 @@ REASON_PLANTS_FAILED = "plants_failed"
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the upload problem sensor."""
     async_add_entities([UploadProblemSensor(entry)])
@@ -105,6 +107,11 @@ class UploadProblemSensor(UploadEntity, BinarySensorEntity):
         await super().async_added_to_hass()
         self._schedule_overdue_check()
         self.async_on_remove(self._cancel_overdue_check)
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Take entity_id changes in place (HA 2026.11+); nothing here keys on it."""
+        super().async_entity_id_changed(old_entity_id)
 
     def apply_run(self, run: UploadRun) -> None:
         self._status = run.status
