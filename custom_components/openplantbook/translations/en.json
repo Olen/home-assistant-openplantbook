@@ -107,5 +107,16 @@
                 }
             }
         }
+    },
+    "exceptions": {
+        "not_loaded": {
+            "message": "OpenPlantbook is not set up, or its setup failed."
+        },
+        "rate_limited": {
+            "message": "The OpenPlantbook API rate limit was exceeded. Please try again later."
+        },
+        "invalid_auth": {
+            "message": "OpenPlantbook did not accept the credentials. Please reauthenticate the integration."
+        }
     }
 }

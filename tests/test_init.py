@@ -8,16 +8,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import aiohttp
 import pytest
 import pytest_socket
+import voluptuous as vol
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from openplantbook_sdk import MissingClientIdOrSecret
 
 from custom_components.openplantbook import _fetch_image
 from custom_components.openplantbook.const import (
-    ATTR_API,
     ATTR_IMAGE,
     ATTR_SPECIES,
     DEFAULT_IMAGE_PATH,
@@ -29,7 +30,6 @@ from custom_components.openplantbook.const import (
     OPB_SERVICE_SEARCH,
     OPB_SERVICE_UPLOAD,
 )
-from custom_components.openplantbook.plantbook_exception import OpenPlantbookException
 
 from .ha_common import AiohttpClientMocker, MockConfigEntry
 
@@ -90,7 +90,7 @@ class TestIntegrationSetup:
 
         assert result is True
         assert DOMAIN in hass.data
-        assert ATTR_API in hass.data[DOMAIN]
+        assert mock_config_entry.runtime_data.api is mock_openplantbook_api
         assert ATTR_SPECIES in hass.data[DOMAIN]
 
     async def test_services_registered(
@@ -134,10 +134,9 @@ class TestIntegrationSetup:
 
         After unload, hass.data[DOMAIN] only retains the EntityComponent (which
         is intentionally kept alive across reloads so entity platform ownership
-        is stable). Per-entry keys such as ATTR_API and ATTR_SPECIES are gone.
+        is stable). Per-entry keys such as ATTR_SPECIES are gone.
         """
         from custom_components.openplantbook.const import (
-            ATTR_API,
             ATTR_SPECIES,
             DATA_COMPONENT,
         )
@@ -151,31 +150,24 @@ class TestIntegrationSetup:
 
         assert result is True
         # Per-entry data is gone
-        assert ATTR_API not in hass.data.get(DOMAIN, {})
         assert ATTR_SPECIES not in hass.data.get(DOMAIN, {})
         # EntityComponent is deliberately retained for reload reuse
         assert DATA_COMPONENT in hass.data.get(DOMAIN, {})
 
-    async def test_services_removed_on_unload(
+    async def test_service_without_loaded_entry_is_a_validation_error(
         self,
         hass: HomeAssistant,
         init_integration: MockConfigEntry,
     ) -> None:
-        """Test that services are removed on unload."""
-        # Verify services exist
-        assert hass.services.has_service(DOMAIN, OPB_SERVICE_SEARCH)
-        assert hass.services.has_service(DOMAIN, OPB_SERVICE_GET)
-        assert hass.services.has_service(DOMAIN, OPB_SERVICE_UPLOAD)
-
-        # Unload
+        """The service actions stay after an unload, and say the entry is not loaded."""
         await hass.config_entries.async_unload(init_integration.entry_id)
         await hass.async_block_till_done()
 
-        # All registered services should be removed (including upload)
-        assert not hass.services.has_service(DOMAIN, OPB_SERVICE_SEARCH)
-        assert not hass.services.has_service(DOMAIN, OPB_SERVICE_GET)
-        assert not hass.services.has_service(DOMAIN, OPB_SERVICE_CLEAN_CACHE)
-        assert not hass.services.has_service(DOMAIN, OPB_SERVICE_UPLOAD)
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(
+                DOMAIN, OPB_SERVICE_SEARCH, {"alias": "monstera"}, blocking=True
+            )
+        assert err.value.translation_key == "not_loaded"
 
 
 class TestSearchService:
@@ -314,7 +306,7 @@ class TestSearchServiceErrors:
         mock_openplantbook_api: MagicMock,
     ) -> None:
         """Test search service raises error when alias is missing."""
-        with pytest.raises(OpenPlantbookException):
+        with pytest.raises(vol.Invalid):
             await hass.services.async_call(
                 DOMAIN,
                 OPB_SERVICE_SEARCH,
@@ -352,7 +344,7 @@ class TestGetPlantServiceErrors:
         mock_openplantbook_api: MagicMock,
     ) -> None:
         """Test get plant raises error when species is missing."""
-        with pytest.raises(OpenPlantbookException):
+        with pytest.raises(vol.Invalid):
             await hass.services.async_call(
                 DOMAIN,
                 OPB_SERVICE_GET,
@@ -555,7 +547,7 @@ class TestCleanCacheServiceEdgeCases:
         init_integration: MockConfigEntry,
         mock_openplantbook_api: MagicMock,
     ) -> None:
-        """Test clean cache with invalid hours parameter uses default."""
+        """Clean cache rejects hours that are not a number, and keeps the cache."""
         # First get a plant to populate cache
         await hass.services.async_call(
             DOMAIN,
@@ -564,15 +556,14 @@ class TestCleanCacheServiceEdgeCases:
             blocking=True,
         )
 
-        # Clean cache with invalid hours (string instead of int)
-        await hass.services.async_call(
-            DOMAIN,
-            OPB_SERVICE_CLEAN_CACHE,
-            {"hours": "invalid"},
-            blocking=True,
-        )
+        with pytest.raises(vol.Invalid):
+            await hass.services.async_call(
+                DOMAIN,
+                OPB_SERVICE_CLEAN_CACHE,
+                {"hours": "invalid"},
+                blocking=True,
+            )
 
-        # With invalid hours, uses default (24), recent entries should remain
         assert "monstera deliciosa" in hass.data[DOMAIN][ATTR_SPECIES]
 
 

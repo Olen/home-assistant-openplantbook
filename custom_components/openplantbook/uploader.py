@@ -30,13 +30,13 @@ from openplantbook_sdk import ValidationError
 from openplantbook_sdk.sdk import RateLimitError
 
 from .const import (
-    ATTR_API,
     DOMAIN,
     FLOW_UPLOAD_DATA,
     FLOW_UPLOAD_HASS_LOCATION_COORD,
     FLOW_UPLOAD_HASS_LOCATION_COUNTRY,
     OPB_MEASUREMENTS_TO_UPLOAD,
 )
+from .data import OpenPlantbookConfigEntry
 from .plantbook_exception import OpenPlantbookException
 from .upload_health import (
     STATUS_FAILED,
@@ -184,7 +184,7 @@ class _RunTally:
 
 
 async def plant_data_upload(
-    hass: HomeAssistant, entry: ConfigEntry, call=None
+    hass: HomeAssistant, entry: OpenPlantbookConfigEntry, call=None
 ) -> dict[str, Any] | None:
     """Upload new plant-sensor data, and tell the upload entities how it went."""
     tally = _RunTally(account=entry.data[CONF_CLIENT_ID])
@@ -215,7 +215,7 @@ def _joined(errors: list[str]) -> str | None:
 
 
 async def _plant_data_upload(
-    hass: HomeAssistant, entry: ConfigEntry, call, tally: _RunTally
+    hass: HomeAssistant, entry: OpenPlantbookConfigEntry, call, tally: _RunTally
 ) -> dict[str, Any] | None:
     if DOMAIN not in hass.data:
         raise OpenPlantbookException("no data found for domain %s", DOMAIN)
@@ -292,7 +292,7 @@ async def _plant_data_upload(
         res = None
         caught_exception = None
         try:
-            res = await hass.data[DOMAIN][ATTR_API].async_plant_instance_register(
+            res = await entry.runtime_data.api.async_plant_instance_register(
                 sensor_pid_map=reg_map,
                 location_country=location.get("country"),
                 location_lon=location.get("lon"),
@@ -308,7 +308,7 @@ async def _plant_data_upload(
                 # workaround for case when HASS original_species is set to DISPLAY_PID rather than PID attempt to find
                 # the plant using PID as DISPLAY_PID and if found only 1 plant and DISPLAY_PID match they retry
                 try:
-                    search_res = await hass.data[DOMAIN][ATTR_API].async_plant_search(
+                    search_res = await entry.runtime_data.api.async_plant_search(
                         search_text=opb_pid
                     )
 
@@ -318,9 +318,7 @@ async def _plant_data_upload(
                             opb_pid = search_res["results"][0]["pid"]
                             reg_map[plant_instance_id] = opb_pid
 
-                            res = await hass.data[DOMAIN][
-                                ATTR_API
-                            ].async_plant_instance_register(
+                            res = await entry.runtime_data.api.async_plant_instance_register(
                                 sensor_pid_map=reg_map,
                                 location_country=location.get("country"),
                                 location_lon=location.get("lon"),
@@ -502,7 +500,7 @@ async def _plant_data_upload(
         _LOGGER.debug("Payload to upload: %s", jts_doc.toJSONString())
         _LOGGER.debug("Calling OPB SDK to upload data")
         tally.sent = True
-        res = await hass.data[DOMAIN][ATTR_API].async_plant_data_upload(
+        res = await entry.runtime_data.api.async_plant_data_upload(
             jts_doc, dry_run=False
         )
         tally.accepted = bool(res)
