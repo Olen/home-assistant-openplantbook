@@ -19,7 +19,9 @@ from homeassistant.core import (
     ServiceCall,
     ServiceResponse,
     SupportsResponse,
+    callback,
 )
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import async_generate_entity_id
@@ -30,14 +32,13 @@ from openplantbook_sdk.sdk import RateLimitError
 
 from .const import (
     ATTR_ALIAS,
-    ATTR_API,
+    ATTR_CACHE,
     ATTR_HOURS,
     ATTR_IMAGE,
     ATTR_INCLUDE,
     ATTR_SPECIES,
     CACHE_TIME,
     DATA_COMPONENT,
-    DATA_SEARCH_ENTITY,
     DATA_SPECIES_ENTITIES,
     DLI_SANITY_MAX,
     DOMAIN,
@@ -62,6 +63,7 @@ from .const import (
     OPB_SERVICE_UPLOAD,
     PLANTBOOK_BASEURL,
 )
+from .data import OpenPlantbookConfigEntry, OpenPlantbookData
 from .entity import OpenPlantbookSearchResult, OpenPlantbookSpecies
 from .plantbook_exception import OpenPlantbookException
 from .uploader import (
@@ -70,6 +72,22 @@ from .uploader import (
 )
 
 CONFIG_SCHEMA = vol.Schema({DOMAIN: vol.Schema({})}, extra=vol.ALLOW_EXTRA)
+SEARCH_SCHEMA = vol.Schema({vol.Required(ATTR_ALIAS): cv.string})
+GET_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_SPECIES): cv.string,
+        vol.Optional(ATTR_INCLUDE): cv.string,
+        vol.Optional(ATTR_CACHE, default=True): cv.boolean,
+    }
+)
+CLEAN_CACHE_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_HOURS, default=CACHE_TIME): vol.All(
+            vol.Coerce(int), vol.Range(min=0)
+        )
+    }
+)
+UPLOAD_SCHEMA = vol.Schema({})
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
@@ -199,23 +217,72 @@ async def _fetch_image(websession: aiohttp.ClientSession, url: str) -> bytes | N
     return data
 
 
+async def _async_clean_cache(hass: HomeAssistant, hours: int) -> None:
+    """Drop cached species older than `hours`, with their entities."""
+    ent_reg = er.async_get(hass)
+    for species in list(hass.data[DOMAIN][ATTR_SPECIES]):
+        value = hass.data[DOMAIN][ATTR_SPECIES][species]
+        # Skip in-flight entries: the get_plant concurrency guard stores
+        # an empty sentinel dict ({}) before the API call completes, so it
+        # has no timestamp/pid yet. It will be cleaned on a later pass.
+        if OPB_ATTR_TIMESTAMP not in value:
+            continue
+        if datetime.now() > datetime.fromisoformat(
+            value[OPB_ATTR_TIMESTAMP]
+        ) + timedelta(hours=hours):
+            _LOGGER.debug("Removing %s from cache", species)
+            pid = value[OPB_PID]
+            hass.data[DOMAIN][ATTR_SPECIES].pop(species)
+            # The same pid can be cached under several input keys
+            # (casing/alias differences map to one canonical pid, hence
+            # one shared entity). Only tear the entity down once the last
+            # cache entry referencing this pid is gone, so an expiring
+            # key doesn't strand a still-cached one without its state.
+            if any(
+                v.get(OPB_PID) == pid for v in hass.data[DOMAIN][ATTR_SPECIES].values()
+            ):
+                continue
+            entity = hass.data[DOMAIN][DATA_SPECIES_ENTITIES].pop(pid, None)
+            if entity is not None:
+                entity_id = entity.entity_id
+                await entity.async_remove()
+                # Purge the registry entry too, so dynamically-removed
+                # species do not accumulate as stale "unavailable"
+                # entities.
+                if ent_reg.async_get(entity_id) is not None:
+                    ent_reg.async_remove(entity_id)
+
+
+@callback
+def _loaded_entry(hass: HomeAssistant) -> OpenPlantbookConfigEntry:
+    """Return the loaded config entry; the service actions need one."""
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise exceptions.ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="not_loaded"
+        )
+    return entries[0]
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Set up the OpenPlantBook component."""
+    """Set up the OpenPlantBook component and its service actions."""
+    _async_register_services(hass)
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: OpenPlantbookConfigEntry
+) -> bool:
     """Set up OpenPlantBook from a config entry."""
 
     if DOMAIN not in hass.data:
         hass.data[DOMAIN] = {}
 
-    if ATTR_API not in hass.data[DOMAIN]:
-        hass.data[DOMAIN][ATTR_API] = OpenPlantBookApi(
-            entry.data.get(CONF_CLIENT_ID),
-            entry.data.get(CONF_CLIENT_SECRET),
-            base_url=PLANTBOOK_BASEURL,
-        )
+    api = OpenPlantBookApi(
+        entry.data.get(CONF_CLIENT_ID),
+        entry.data.get(CONF_CLIENT_SECRET),
+        base_url=PLANTBOOK_BASEURL,
+    )
 
     if ATTR_SPECIES not in hass.data[DOMAIN]:
         hass.data[DOMAIN][ATTR_SPECIES] = {}
@@ -234,15 +301,68 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if DATA_SPECIES_ENTITIES not in hass.data[DOMAIN]:
         hass.data[DOMAIN][DATA_SPECIES_ENTITIES] = {}
 
+    search_entity = OpenPlantbookSearchResult(entry)
+    await hass.data[DOMAIN][DATA_COMPONENT].async_add_entities([search_entity])
+    entry.runtime_data = OpenPlantbookData(api=api, search_entity=search_entity)
+
+    # Setup upload schedule
+    await async_setup_upload_schedule(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Setup optionFlow updates listener
+    entry.async_on_unload(entry.add_update_listener(config_update_listener))
+
+    # The per-species cache is in-memory only, so on a fresh start (e.g. after a
+    # restart) it is empty and clean_cache has nothing to expire. Purge any
+    # per-species entities left in the registry by a previous run so they don't
+    # linger as stale, unavailable entities. The persistent search_result entity
+    # is kept; no per-species entities are live yet at this point in setup.
+    ent_reg = er.async_get(hass)
+    for reg_entry in list(ent_reg.entities.values()):
+        if (
+            reg_entry.platform == DOMAIN
+            and reg_entry.domain == DOMAIN
+            and reg_entry.entity_id != search_entity.entity_id
+        ):
+            ent_reg.async_remove(reg_entry.entity_id)
+
+    return True
+
+
+async def async_unload_entry(
+    hass: HomeAssistant, entry: OpenPlantbookConfigEntry
+) -> bool:
+    """Unload a config entry."""
+    _LOGGER.debug("Unloading %s", DOMAIN)
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    _LOGGER.debug("Removing cache")
+    await _async_clean_cache(hass, 0)
+    _LOGGER.debug("Removing search result")
+    await entry.runtime_data.search_entity.async_remove()
+    # Clear per-entry data but keep the EntityComponent, which is reused across
+    # reloads (it owns the openplantbook.* entity platform).
+    component = hass.data[DOMAIN].get(DATA_COMPONENT)
+    hass.data[DOMAIN] = {DATA_COMPONENT: component} if component else {}
+
+    return True
+
+
+async def config_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Handle component's options update."""
+    # await hass.config_entries.async_reload(entry.entry_id)
+
+    _LOGGER.debug("Options update: %s, %s", entry.entry_id, entry.options)
+    await async_setup_upload_schedule(hass, entry)
+
+
+@callback
+def _async_register_services(hass: HomeAssistant) -> None:
+    """Register the service actions; they act on the loaded config entry."""
+
     async def get_plant(call: ServiceCall) -> ServiceResponse:
-        if DOMAIN not in hass.data:
-            _LOGGER.error("no data found for domain %s", DOMAIN)
-            raise OpenPlantbookException("no data found for domain %s", DOMAIN)
-        species = call.data.get(ATTR_SPECIES)
-        if species is None:
-            raise OpenPlantbookException(
-                "invalid service call, required attribute %s missing", ATTR_SPECIES
-            )
+        entry = _loaded_entry(hass)
+        api = entry.runtime_data.api
+        species = call.data[ATTR_SPECIES]
 
         # Parse the optional `include` parameter (comma-separated extra data
         # categories, e.g. "care"). An empty request is satisfied by any entry.
@@ -255,7 +375,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # delete the in-flight sentinel ({}) used by the concurrency guard
         # below — a concurrent request waits for that fetch instead of starting
         # a duplicate one.
-        use_cache = call.data.get("cache", True)
+        use_cache = call.data[ATTR_CACHE]
         cached = hass.data[DOMAIN][ATTR_SPECIES].get(species)
         includes_unsatisfied = not requested_includes.issubset(
             set((cached or {}).get(OPB_ATTR_INCLUDES, []))
@@ -298,15 +418,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         lang_code = lang_code.split("-")[0].lower()
                     else:
                         lang_code = "en"
-                    plant_data = await hass.data[DOMAIN][
-                        ATTR_API
-                    ].async_plant_detail_get(
+                    plant_data = await api.async_plant_detail_get(
                         species, lang=lang_code, params=extra_params
                     )
                 else:
-                    plant_data = await hass.data[DOMAIN][
-                        ATTR_API
-                    ].async_plant_detail_get(species, params=extra_params)
+                    plant_data = await api.async_plant_detail_get(
+                        species, params=extra_params
+                    )
                 fetched = True
             except RateLimitError as err:
                 plant_data = None
@@ -314,7 +432,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     "Rate limit reached while fetching data for %s", species
                 )
                 raise exceptions.HomeAssistantError(
-                    "OpenPlantbook API rate limit exceeded. Please try again later."
+                    translation_domain=DOMAIN, translation_key="rate_limited"
                 ) from err
             except PermissionError as err:
                 plant_data = None
@@ -323,7 +441,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     species,
                 )
                 entry.async_start_reauth(hass)
-                raise InvalidAuth("Authentication failed") from err
+                raise InvalidAuth(
+                    translation_domain=DOMAIN, translation_key="invalid_auth"
+                ) from err
             except MissingClientIdOrSecret:
                 plant_data = None
                 _LOGGER.exception(
@@ -435,21 +555,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         )
 
     async def search_plantbook(call: ServiceCall) -> ServiceResponse:
-        if DOMAIN not in hass.data:
-            raise OpenPlantbookException("no data found for domain %s", DOMAIN)
-        alias = call.data.get(ATTR_ALIAS)
-        if alias is None:
-            raise OpenPlantbookException(
-                "invalid service call, required attribute %s missing", ATTR_ALIAS
-            )
+        entry = _loaded_entry(hass)
+        alias = call.data[ATTR_ALIAS]
 
         _LOGGER.info("Searching for %s", alias)
         try:
-            plant_data = await hass.data[DOMAIN][ATTR_API].async_plant_search(alias)
+            plant_data = await entry.runtime_data.api.async_plant_search(alias)
         except RateLimitError as err:
             _LOGGER.warning("Rate limit reached while searching for %s", alias)
             raise exceptions.HomeAssistantError(
-                "OpenPlantbook API rate limit exceeded. Please try again later."
+                translation_domain=DOMAIN, translation_key="rate_limited"
             ) from err
         except PermissionError as err:
             _LOGGER.exception(
@@ -457,7 +572,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 alias,
             )
             entry.async_start_reauth(hass)
-            raise InvalidAuth("Authentication failed") from err
+            raise InvalidAuth(
+                translation_domain=DOMAIN, translation_key="invalid_auth"
+            ) from err
         except MissingClientIdOrSecret:
             _LOGGER.exception(
                 "Missing client ID or secret. Please set up the integration again"
@@ -468,57 +585,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for plant in plant_data[OPB_ATTR_RESULTS]:
             pid = plant[OPB_PID]
             attrs[pid] = plant[OPB_DISPLAY_PID]
-        hass.data[DOMAIN][DATA_SEARCH_ENTITY].async_update_results(state, attrs)
+        entry.runtime_data.search_entity.async_update_results(state, attrs)
 
         return attrs
 
     async def plant_data_upload_service(call: ServiceCall) -> ServiceResponse:
+        entry = _loaded_entry(hass)
         try:
             return {"result": await plant_data_upload(hass, entry=entry, call=call)}
         except RateLimitError as err:
             _LOGGER.warning("Rate limit reached while uploading plant data")
             raise exceptions.HomeAssistantError(
-                "OpenPlantbook API rate limit exceeded. Please try again later."
+                translation_domain=DOMAIN, translation_key="rate_limited"
             ) from err
 
     async def clean_cache(call: ServiceCall) -> None:
-        hours = call.data.get(ATTR_HOURS)
-        if hours is None or not isinstance(hours, int):
-            hours = CACHE_TIME
-        if ATTR_SPECIES in hass.data[DOMAIN]:
-            ent_reg = er.async_get(hass)
-            for species in list(hass.data[DOMAIN][ATTR_SPECIES]):
-                value = hass.data[DOMAIN][ATTR_SPECIES][species]
-                # Skip in-flight entries: the get_plant concurrency guard stores
-                # an empty sentinel dict ({}) before the API call completes, so it
-                # has no timestamp/pid yet. It will be cleaned on a later pass.
-                if OPB_ATTR_TIMESTAMP not in value:
-                    continue
-                if datetime.now() > datetime.fromisoformat(
-                    value[OPB_ATTR_TIMESTAMP]
-                ) + timedelta(hours=hours):
-                    _LOGGER.debug("Removing %s from cache", species)
-                    pid = value[OPB_PID]
-                    hass.data[DOMAIN][ATTR_SPECIES].pop(species)
-                    # The same pid can be cached under several input keys
-                    # (casing/alias differences map to one canonical pid, hence
-                    # one shared entity). Only tear the entity down once the last
-                    # cache entry referencing this pid is gone, so an expiring
-                    # key doesn't strand a still-cached one without its state.
-                    if any(
-                        v.get(OPB_PID) == pid
-                        for v in hass.data[DOMAIN][ATTR_SPECIES].values()
-                    ):
-                        continue
-                    entity = hass.data[DOMAIN][DATA_SPECIES_ENTITIES].pop(pid, None)
-                    if entity is not None:
-                        entity_id = entity.entity_id
-                        await entity.async_remove()
-                        # Purge the registry entry too, so dynamically-removed
-                        # species do not accumulate as stale "unavailable"
-                        # entities.
-                        if ent_reg.async_get(entity_id) is not None:
-                            ent_reg.async_remove(entity_id)
+        # The species cache only exists while the entry is loaded.
+        _loaded_entry(hass)
+        await _async_clean_cache(hass, call.data[ATTR_HOURS])
 
     def _write_file(path: str, data: bytes) -> None:
         """Write binary data to a file (runs in executor)."""
@@ -552,89 +636,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.debug("Downloading of %s done", url)
         return download_to
 
-    # Setup upload schedule
-    await async_setup_upload_schedule(hass, entry)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # Setup optionFlow updates listener
-    entry.async_on_unload(entry.add_update_listener(config_update_listener))
-
-    # Create the search-result entity BEFORE registering the services, so a
-    # `search` call that arrives as soon as the service appears always finds the
-    # stored entity (avoids a KeyError during the setup window).
-    search_entity = OpenPlantbookSearchResult(entry)
-    await hass.data[DOMAIN][DATA_COMPONENT].async_add_entities([search_entity])
-    hass.data[DOMAIN][DATA_SEARCH_ENTITY] = search_entity
-
-    # The per-species cache is in-memory only, so on a fresh start (e.g. after a
-    # restart) it is empty and clean_cache has nothing to expire. Purge any
-    # per-species entities left in the registry by a previous run so they don't
-    # linger as stale, unavailable entities. The persistent search_result entity
-    # is kept; no per-species entities are live yet at this point in setup.
-    ent_reg = er.async_get(hass)
-    for reg_entry in list(ent_reg.entities.values()):
-        if (
-            reg_entry.platform == DOMAIN
-            and reg_entry.domain == DOMAIN
-            and reg_entry.entity_id != search_entity.entity_id
-        ):
-            ent_reg.async_remove(reg_entry.entity_id)
-
     hass.services.async_register(
-        DOMAIN, OPB_SERVICE_SEARCH, search_plantbook, None, SupportsResponse.OPTIONAL
+        DOMAIN,
+        OPB_SERVICE_SEARCH,
+        search_plantbook,
+        SEARCH_SCHEMA,
+        SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(
-        DOMAIN, OPB_SERVICE_GET, get_plant, None, SupportsResponse.OPTIONAL
+        DOMAIN, OPB_SERVICE_GET, get_plant, GET_SCHEMA, SupportsResponse.OPTIONAL
     )
     hass.services.async_register(
-        DOMAIN, OPB_SERVICE_CLEAN_CACHE, clean_cache, None, SupportsResponse.NONE
+        DOMAIN,
+        OPB_SERVICE_CLEAN_CACHE,
+        clean_cache,
+        CLEAN_CACHE_SCHEMA,
+        SupportsResponse.NONE,
     )
     hass.services.async_register(
         DOMAIN,
         OPB_SERVICE_UPLOAD,
         plant_data_upload_service,
-        None,
+        UPLOAD_SCHEMA,
         SupportsResponse.OPTIONAL,
     )
-
-    return True
-
-
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry."""
-    _LOGGER.debug("Unloading %s", DOMAIN)
-    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        return False
-    _LOGGER.debug("Removing cache")
-    await hass.services.async_call(
-        domain=DOMAIN,
-        service=OPB_SERVICE_CLEAN_CACHE,
-        service_data={ATTR_HOURS: 0},
-        blocking=True,
-        # limit=30,
-    )
-    _LOGGER.debug("Removing search result")
-    search_entity = hass.data[DOMAIN].get(DATA_SEARCH_ENTITY)
-    if search_entity is not None:
-        await search_entity.async_remove()
-    _LOGGER.debug("Removing services")
-    hass.services.async_remove(DOMAIN, OPB_SERVICE_SEARCH)
-    hass.services.async_remove(DOMAIN, OPB_SERVICE_GET)
-    hass.services.async_remove(DOMAIN, OPB_SERVICE_CLEAN_CACHE)
-    hass.services.async_remove(DOMAIN, OPB_SERVICE_UPLOAD)
-    # Clear per-entry data but keep the EntityComponent, which is reused across
-    # reloads (it owns the openplantbook.* entity platform).
-    component = hass.data[DOMAIN].get(DATA_COMPONENT)
-    hass.data[DOMAIN] = {DATA_COMPONENT: component} if component else {}
-
-    return True
-
-
-async def config_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Handle component's options update."""
-    # await hass.config_entries.async_reload(entry.entry_id)
-
-    _LOGGER.debug("Options update: %s, %s", entry.entry_id, entry.options)
-    await async_setup_upload_schedule(hass, entry)
 
 
 class InvalidAuth(exceptions.HomeAssistantError):

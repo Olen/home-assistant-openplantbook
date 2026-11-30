@@ -16,7 +16,6 @@ from openplantbook_sdk import MissingClientIdOrSecret
 
 from . import OpenPlantBookApi
 from .const import (
-    ATTR_API,
     DEFAULT_IMAGE_PATH,
     DOMAIN,
     FLOW_DOWNLOAD_IMAGES,
@@ -49,16 +48,14 @@ async def validate_input(hass: core.HomeAssistant, data: dict) -> dict[str, str]
     Data has the keys from DATA_SCHEMA with values provided by the user.
     """
 
-    if DOMAIN not in hass.data:
-        hass.data[DOMAIN] = {}
     # Check if values are not empty
     try:
-        hass.data[DOMAIN][ATTR_API] = OpenPlantBookApi(
+        api = OpenPlantBookApi(
             data[CONF_CLIENT_ID],
             data[CONF_CLIENT_SECRET],
             base_url=PLANTBOOK_BASEURL,
         )
-        await hass.data[DOMAIN][ATTR_API]._async_get_token()
+        await api._async_get_token()
         # TODO 4: Error messages for "unable to connect" and "creds are not valid" not working well.
     except PermissionError as ex:
         raise ValueError from ex
