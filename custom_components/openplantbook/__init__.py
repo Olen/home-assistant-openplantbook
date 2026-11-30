@@ -9,6 +9,7 @@ from asyncio import timeout as async_timeout
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import aiohttp
 import voluptuous as vol
 from homeassistant import exceptions
 from homeassistant.config_entries import ConfigEntry
@@ -43,6 +44,8 @@ from .const import (
     FLOW_DOWNLOAD_IMAGES,
     FLOW_DOWNLOAD_PATH,
     FLOW_SEND_LANG,
+    IMAGE_EXTENSIONS,
+    MAX_IMAGE_BYTES,
     MMOL_TO_DLI_FACTOR,
     OPB_ATTR_INCLUDES,
     OPB_ATTR_RESULTS,
@@ -131,6 +134,69 @@ def _parse_includes(include: str | None) -> set[str]:
     if not include:
         return set()
     return {part.strip() for part in include.split(",") if part.strip()}
+
+
+def _image_filename(url: str) -> str | None:
+    """Return a safe local filename for an image URL, or None if it should not be downloaded."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or not parsed.hostname:
+        return None
+    # The query string (e.g. ?v=abc123) is ignored so the filename stays stable
+    name = Path(urllib.parse.unquote(parsed.path)).name
+    extension = Path(name).suffix.lower()
+    if extension not in IMAGE_EXTENSIONS:
+        return None
+    stem = slugify(Path(name).stem, separator=" ")
+    if not stem:
+        return None
+    filename = f"{stem}{extension}"
+    raise_if_invalid_filename(filename)
+    return filename
+
+
+async def _read_image(response: aiohttp.ClientResponse) -> bytes | None:
+    """Read an image response, or return None when it is larger than MAX_IMAGE_BYTES."""
+    data = bytearray()
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        data.extend(chunk)
+        if len(data) > MAX_IMAGE_BYTES:
+            return None
+    return bytes(data)
+
+
+async def _fetch_image(websession: aiohttp.ClientSession, url: str) -> bytes | None:
+    """Download an image, or log why not and return None."""
+    try:
+        # A redirect could point at a host on the local network, so it counts as a failure
+        async with (
+            async_timeout(10),
+            websession.get(url, allow_redirects=False) as resp,
+        ):
+            if resp.status != 200:
+                _LOGGER.warning(
+                    "Downloading '%s' failed, status_code=%d", url, resp.status
+                )
+                return None
+            if not resp.content_type.startswith("image/"):
+                _LOGGER.warning(
+                    "Not saving '%s': it is %s, not an image", url, resp.content_type
+                )
+                return None
+            data = await _read_image(resp)
+    except TimeoutError:
+        _LOGGER.warning("Downloading '%s' timed out", url)
+        return None
+    except aiohttp.ClientError as err:
+        _LOGGER.warning("Downloading '%s' failed: %s", url, err)
+        return None
+    if data is None:
+        _LOGGER.warning(
+            "Not saving '%s': it is larger than %d bytes", url, MAX_IMAGE_BYTES
+        )
+    return data
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -279,21 +345,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 entity_id = async_generate_entity_id(
                     f"{DOMAIN}.{{}}", plant_data[OPB_PID], current_ids={}
                 )
+                filename = None
                 if entry.options.get(FLOW_DOWNLOAD_IMAGES) and plant_data.get(
                     ATTR_IMAGE
                 ):
-                    # Derive the filename from the URL path only, ignoring any
-                    # cache-busting query string (e.g. ...jpg?v=abc123) so the
-                    # saved filename stays stable across refreshes.
-                    filename = slugify(
-                        urllib.parse.unquote(
-                            Path(
-                                urllib.parse.urlparse(plant_data[ATTR_IMAGE]).path
-                            ).name
-                        ),
-                        separator=" ",
-                    ).replace(" jpg", ".jpg")
-                    raise_if_invalid_filename(filename)
+                    filename = _image_filename(plant_data[ATTR_IMAGE])
+                    if filename is None:
+                        _LOGGER.warning(
+                            "Not downloading %s: not an https link to a %s image",
+                            plant_data[ATTR_IMAGE],
+                            "/".join(sorted(IMAGE_EXTENSIONS)),
+                        )
+                if filename is not None:
                     download_path = entry.options.get(FLOW_DOWNLOAD_PATH)
                     if not Path(download_path).is_absolute():
                         download_path = hass.config.path(download_path)
@@ -474,17 +537,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "File %s already exists. Will not download again", download_to
             )
             return download_to
-        websession = async_get_clientsession(hass)
+        data = await _fetch_image(async_get_clientsession(hass), url)
+        if data is None:
+            return False
 
-        async with async_timeout(10):
-            resp = await websession.get(url)
-            if resp.status != 200:
-                _LOGGER.warning(
-                    "Downloading '%s' failed, status_code=%d", url, resp.status
-                )
-                return False
-
-        data = await resp.read()
         try:
             await hass.async_add_executor_job(_write_file, download_to, data)
         except PermissionError:

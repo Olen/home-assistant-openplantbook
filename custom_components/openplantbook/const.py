@@ -41,6 +41,8 @@ OPB_MIN_DLI = "min_dli"
 FLOW_DOWNLOAD_IMAGES = "download_images"
 FLOW_DOWNLOAD_PATH = "download_path"
 DEFAULT_IMAGE_PATH = "/config/www/images/plants/"
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
 OPB_MEASUREMENTS_TO_UPLOAD = [
     "moisture",
