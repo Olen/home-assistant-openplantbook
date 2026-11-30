@@ -79,6 +79,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for OpenPlantBook."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     data: dict[str, Any] | None
 

@@ -10,6 +10,8 @@ import pytest
 import pytest_socket
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.core import HomeAssistant
 from openplantbook_sdk import MissingClientIdOrSecret
 
@@ -102,15 +104,26 @@ class TestIntegrationSetup:
         assert hass.services.has_service(DOMAIN, OPB_SERVICE_CLEAN_CACHE)
         assert hass.services.has_service(DOMAIN, OPB_SERVICE_UPLOAD)
 
-    async def test_existing_entry_unique_id_backfilled(
+    async def test_entry_without_unique_id_migrates(
         self,
         hass: HomeAssistant,
-        init_integration: MockConfigEntry,
+        mock_openplantbook_api: MagicMock,
     ) -> None:
-        """An entry set up without a unique_id is backfilled to the client_id."""
-        # The conftest mock_config_entry is created without a unique_id, so
-        # async_setup_entry's backfill is what sets it to the client_id.
-        assert init_integration.unique_id == "test_client_id"
+        """An entry from before the flow set a unique_id gets the client_id."""
+        entry = MockConfigEntry(
+            domain=DOMAIN,
+            data={CONF_CLIENT_ID: "old_client", CONF_CLIENT_SECRET: "secret"},
+            version=1,
+            minor_version=1,
+        )
+        entry.add_to_hass(hass)
+
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert entry.state is ConfigEntryState.LOADED
+        assert entry.unique_id == "old_client"
+        assert entry.minor_version == 2
 
     async def test_async_unload_entry(
         self,
