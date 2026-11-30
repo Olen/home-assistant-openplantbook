@@ -196,7 +196,20 @@ async def _fetch_image(websession: aiohttp.ClientSession, url: str) -> bytes | N
         _LOGGER.warning(
             "Not saving '%s': it is larger than %d bytes", url, MAX_IMAGE_BYTES
         )
+        return None
+    if not _is_image(data):
+        _LOGGER.warning("Not saving '%s': it is not a JPEG, PNG or WebP image", url)
+        return None
     return data
+
+
+def _is_image(data: bytes) -> bool:
+    """Return True when data starts like a JPEG, PNG or WebP file."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return True
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True
+    return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
