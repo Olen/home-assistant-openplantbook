@@ -65,6 +65,12 @@ class UploadEntity(RestoreEntity):
             )
         )
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Take entity_id changes in place (HA 2026.11+); nothing here keys on it."""
+        if (parent := getattr(super(), "async_entity_id_changed", None)) is not None:
+            parent(old_entity_id)
+
     @property
     def extra_restore_state_data(self) -> ExtraStoredData:
         return RestoredExtraData({**self.saved_data(), ATTR_ACCOUNT: self._account})

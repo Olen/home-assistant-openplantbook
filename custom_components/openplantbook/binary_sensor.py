@@ -106,6 +106,11 @@ class UploadProblemSensor(UploadEntity, BinarySensorEntity):
         self._schedule_overdue_check()
         self.async_on_remove(self._cancel_overdue_check)
 
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Take entity_id changes in place (HA 2026.11+); nothing here keys on it."""
+        super().async_entity_id_changed(old_entity_id)
+
     def apply_run(self, run: UploadRun) -> None:
         self._status = run.status
         self._last_upload = newest(self._last_upload, run.cloud_latest, run.uploaded_at)
