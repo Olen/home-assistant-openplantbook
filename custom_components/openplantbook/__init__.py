@@ -138,8 +138,11 @@ def _parse_includes(include: str | None) -> set[str]:
 
 def _image_filename(url: str) -> str | None:
     """Return a safe local filename for an image URL, or None if it should not be downloaded."""
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https":
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or not parsed.hostname:
         return None
     # The query string (e.g. ?v=abc123) is ignored so the filename stays stable
     name = Path(urllib.parse.unquote(parsed.path)).name
@@ -162,6 +165,38 @@ async def _read_image(response: aiohttp.ClientResponse) -> bytes | None:
         if len(data) > MAX_IMAGE_BYTES:
             return None
     return bytes(data)
+
+
+async def _fetch_image(websession: aiohttp.ClientSession, url: str) -> bytes | None:
+    """Download an image, or log why not and return None."""
+    try:
+        # A redirect could point at a host on the local network, so it counts as a failure
+        async with (
+            async_timeout(10),
+            websession.get(url, allow_redirects=False) as resp,
+        ):
+            if resp.status != 200:
+                _LOGGER.warning(
+                    "Downloading '%s' failed, status_code=%d", url, resp.status
+                )
+                return None
+            if not resp.content_type.startswith("image/"):
+                _LOGGER.warning(
+                    "Not saving '%s': it is %s, not an image", url, resp.content_type
+                )
+                return None
+            data = await _read_image(resp)
+    except TimeoutError:
+        _LOGGER.warning("Downloading '%s' timed out", url)
+        return None
+    except aiohttp.ClientError as err:
+        _LOGGER.warning("Downloading '%s' failed: %s", url, err)
+        return None
+    if data is None:
+        _LOGGER.warning(
+            "Not saving '%s': it is larger than %d bytes", url, MAX_IMAGE_BYTES
+        )
+    return data
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -502,29 +537,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "File %s already exists. Will not download again", download_to
             )
             return download_to
-        websession = async_get_clientsession(hass)
-
-        # A redirect could point at a host on the local network, so it counts as a failure
-        async with (
-            async_timeout(10),
-            websession.get(url, allow_redirects=False) as resp,
-        ):
-            if resp.status != 200:
-                _LOGGER.warning(
-                    "Downloading '%s' failed, status_code=%d", url, resp.status
-                )
-                return False
-            if not resp.content_type.startswith("image/"):
-                _LOGGER.warning(
-                    "Not saving '%s': it is %s, not an image", url, resp.content_type
-                )
-                return False
-            data = await _read_image(resp)
-            if data is None:
-                _LOGGER.warning(
-                    "Not saving '%s': it is larger than %d bytes", url, MAX_IMAGE_BYTES
-                )
-                return False
+        data = await _fetch_image(async_get_clientsession(hass), url)
+        if data is None:
+            return False
 
         try:
             await hass.async_add_executor_job(_write_file, download_to, data)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 from homeassistant.core import HomeAssistant
 from openplantbook_sdk import MissingClientIdOrSecret
@@ -691,6 +692,9 @@ class TestImageDownload:
             "https://example.com/..%2F..%2Fsecrets.yaml",
             "https://example.com/page.html",
             "https://example.com/",
+            "https:///monstera.jpg",
+            "https:monstera.jpg",
+            "https://[bad/monstera.jpg",
         ],
     )
     async def test_get_plant_does_not_download_unusable_image_url(
@@ -731,6 +735,30 @@ class TestImageDownload:
             content=b"<html>router admin</html>",
             headers={"Content-Type": "text/html"},
         )
+
+        result = await self.get_plant(
+            hass, mock_config_entry_with_download, download_dir
+        )
+
+        assert list(download_dir.iterdir()) == []
+        assert result[ATTR_IMAGE] == "https://example.com/monstera.jpg"
+
+    @pytest.mark.parametrize(
+        "error", [TimeoutError(), aiohttp.ClientConnectionError()], ids=repr
+    )
+    async def test_get_plant_survives_a_failed_download(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry_with_download: MockConfigEntry,
+        mock_openplantbook_api: MagicMock,
+        aioclient_mock: AiohttpClientMocker,
+        tmp_path,
+        error: Exception,
+    ) -> None:
+        """A download that times out or fails still returns the plant with the remote URL."""
+        download_dir = tmp_path / "www" / "images" / "plants"
+        download_dir.mkdir(parents=True)
+        aioclient_mock.get("https://example.com/monstera.jpg", exc=error)
 
         result = await self.get_plant(
             hass, mock_config_entry_with_download, download_dir
