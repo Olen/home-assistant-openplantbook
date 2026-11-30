@@ -1,4 +1,4 @@
-"""Tests for the openplantbook.upload_problem_* triggers (HA 2026.7+)."""
+"""Tests for the openplantbook.upload_problem_* triggers."""
 
 from __future__ import annotations
 
@@ -6,12 +6,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
-from custom_components.openplantbook.trigger import _has_purpose_trigger_api
-
-if not _has_purpose_trigger_api():
-    pytest.skip("purpose-trigger API not available on this HA", allow_module_level=True)
-
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
