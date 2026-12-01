@@ -14,7 +14,7 @@ from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_CLIENT_ID, CONF_CLIENT_SECRET
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from openplantbook_sdk import MissingClientIdOrSecret
 
 from custom_components.openplantbook import _fetch_image
@@ -124,6 +124,31 @@ class TestIntegrationSetup:
         assert entry.state is ConfigEntryState.LOADED
         assert entry.unique_id == "old_client"
         assert entry.minor_version == 2
+
+    async def test_setup_retry_adds_the_search_entity(
+        self,
+        hass: HomeAssistant,
+        mock_config_entry: MockConfigEntry,
+        mock_openplantbook_api: MagicMock,
+    ) -> None:
+        """A setup that fails in platform setup can be retried without a duplicate ID."""
+        mock_config_entry.add_to_hass(hass)
+        with patch.object(
+            hass.config_entries,
+            "async_forward_entry_setups",
+            side_effect=ConfigEntryNotReady,
+        ):
+            await hass.config_entries.async_setup(mock_config_entry.entry_id)
+            await hass.async_block_till_done()
+        assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+
+        await hass.config_entries.async_reload(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+        assert mock_config_entry.state is ConfigEntryState.LOADED
+        search_entity = mock_config_entry.runtime_data.search_entity
+        assert search_entity.hass is not None
+        assert hass.states.get(search_entity.entity_id) is not None
 
     async def test_async_unload_entry(
         self,
