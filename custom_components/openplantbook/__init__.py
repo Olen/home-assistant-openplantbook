@@ -309,12 +309,13 @@ async def async_setup_entry(
         hass.data[DOMAIN][DATA_SPECIES_ENTITIES] = {}
 
     search_entity = OpenPlantbookSearchResult(entry)
-    await hass.data[DOMAIN][DATA_COMPONENT].async_add_entities([search_entity])
     entry.runtime_data = OpenPlantbookData(api=api, search_entity=search_entity)
 
     # Setup upload schedule
     await async_setup_upload_schedule(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Added last: a failed setup leaves nothing behind for the retry to collide with.
+    await hass.data[DOMAIN][DATA_COMPONENT].async_add_entities([search_entity])
     # Setup optionFlow updates listener
     entry.async_on_unload(entry.add_update_listener(config_update_listener))
 
