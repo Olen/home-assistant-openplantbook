@@ -538,6 +538,20 @@ async def _plant_data_upload(
     return None
 
 
+UPLOAD_STARTUP_TIMER = "remove_upload_startup"
+UPLOAD_DAILY_TIMER = "remove_upload_listener"
+
+
+@callback
+def _cancel_upload_schedule(hass: HomeAssistant) -> None:
+    """Cancel the after-start and the daily upload timers, if any."""
+    domain_data = hass.data.get(DOMAIN, {})
+    for key in (UPLOAD_STARTUP_TIMER, UPLOAD_DAILY_TIMER):
+        if cancel := domain_data.get(key):
+            cancel()
+            domain_data[key] = None
+
+
 async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Set up the plant-sensors upload schedule."""
 
@@ -545,6 +559,10 @@ async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -
 
     async def upload_data(now: datetime) -> None:
         # now = dt_util.as_local(now)
+        # A timer can still fire after uploads were turned off; never upload then
+        if not entry.options.get(FLOW_UPLOAD_DATA):
+            _LOGGER.debug("Plant-sensors data upload is disabled; skipping run")
+            return
         _LOGGER.info("Plant-sensors data upload initiated")
         try:
             await plant_data_upload(hass, entry)
@@ -552,6 +570,10 @@ async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -
             _LOGGER.warning(
                 "Rate limit reached during scheduled upload; skipping until next scheduled run"
             )
+
+    # Options can change while timers are running: start from a clean slate so
+    # disabling stops every timer and re-enabling never adds a second one.
+    _cancel_upload_schedule(hass)
 
     # Check if upload is enabled via OptionFlow
     upload_sensors = entry.options.get(FLOW_UPLOAD_DATA)
@@ -562,7 +584,7 @@ async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -
         def start_schedule(_event: Event | None = None) -> None:
             """Start the send schedule after the started event."""
             # Wait UPLOAD_WAIT_AFTER_RESTART min after started to upload 1st batch
-            async_call_later(
+            remove_upload_startup = async_call_later(
                 hass,
                 UPLOAD_WAIT_AFTER_RESTART,
                 HassJob(
@@ -571,6 +593,8 @@ async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -
                     cancel_on_shutdown=True,
                 ),
             )
+            hass.data[DOMAIN][UPLOAD_STARTUP_TIMER] = remove_upload_startup
+            entry.async_on_unload(remove_upload_startup)
 
             # Daily upload at a randomized time (stable per config entry)
             random_seconds = random.Random(entry.entry_id).randrange(
@@ -592,7 +616,7 @@ async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -
                 minute=minute,
                 second=second,
             )
-            hass.data[DOMAIN]["remove_upload_listener"] = remove_upload_listener
+            hass.data[DOMAIN][UPLOAD_DAILY_TIMER] = remove_upload_listener
             entry.async_on_unload(remove_upload_listener)
 
         start_schedule(None)
@@ -600,10 +624,6 @@ async def async_setup_upload_schedule(hass: HomeAssistant, entry: ConfigEntry) -
 
     else:
         _LOGGER.info("Plant-sensors data upload schedule is disabled")
-
-        if hass.data[DOMAIN].get("remove_upload_listener"):
-            hass.data[DOMAIN]["remove_upload_listener"]()
-            hass.data[DOMAIN]["remove_upload_listener"] = None
 
     announce_schedule(hass)
 
