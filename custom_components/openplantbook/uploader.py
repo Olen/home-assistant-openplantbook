@@ -183,6 +183,16 @@ class _RunTally:
         )
 
 
+def _parse_latest_data(value: str | None) -> datetime | None:
+    """OpenPlantbook's latest_data as UTC, None if empty; ValueError if unreadable."""
+    if not value:
+        return None
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        raise ValueError(f"Unreadable latest_data: {value!r}")
+    return parsed.astimezone(dt.UTC)
+
+
 async def plant_data_upload(
     hass: HomeAssistant, entry: OpenPlantbookConfigEntry, call=None
 ) -> dict[str, Any] | None:
@@ -377,23 +387,31 @@ async def _plant_data_upload(
             tally.failed_plants[i.id] = i.name
             tally.errors.append("Unexpected response from OpenPlantbook")
             continue
-        tally.registered_plants.add(i.id)
 
         # Get the latest_data timestamp from OPB response
-        latest_data = res[0].get("latest_data")
-        _LOGGER.debug("Latest_data timestamp from OPB (in UTC): %s", latest_data)
-        if latest_data:
-            tally.cloud_latest = newest(
-                tally.cloud_latest,
-                dt_util.parse_datetime(latest_data).astimezone(dt.UTC),
+        plant_latest_data = res[0].get("latest_data")
+        _LOGGER.debug("Latest_data timestamp from OPB (in UTC): %s", plant_latest_data)
+        try:
+            plant_latest = _parse_latest_data(plant_latest_data)
+        except ValueError:
+            # Only this plant is skipped; the others still upload
+            _LOGGER.exception(
+                "Cannot upload sensor data for plant '%s': unreadable latest_data %r from OpenPlantbook",
+                i.name,
+                plant_latest_data,
             )
+            tally.failed_plants[i.id] = i.name
+            tally.errors.append("Unreadable latest_data from OpenPlantbook")
+            continue
+        tally.registered_plants.add(i.id)
+        latest_data = plant_latest_data
+        if plant_latest:
+            tally.cloud_latest = newest(tally.cloud_latest, plant_latest)
 
         query_period_end_timestamp = dt_util.now(dt.UTC)
 
-        if latest_data:
-            query_period_start_timestamp = dt_util.parse_datetime(
-                latest_data
-            ).astimezone(dt.UTC) + timedelta(seconds=1)
+        if plant_latest:
+            query_period_start_timestamp = plant_latest + timedelta(seconds=1)
 
             # If last upload was more than 7 days ago then only take last 7 days
             if query_period_end_timestamp - query_period_start_timestamp > timedelta(
