@@ -543,15 +543,16 @@ async def _plant_data_upload(
                 "believe it is a bug.",
                 days_since_upload.days,
             )
-    else:
-        # no latest_data in the OPB API indicates that the data has never been uploaded successfully for the plant
-        if dt_util.now(dt.UTC).weekday() == 6:
-            _LOGGER.warning(
-                "Plants sensors data has never been uploaded successfully. This may indicate a problem with the sensors "
-                "or this integration. Please enable OpenPlantbook integration's debug logging for more information. "
-                "You may report this issue via GitHub or support@plantbook.io attaching the debug log if you "
-                "believe it is a bug."
-            )
+    # No latest_data from plants that registered fine means their data has
+    # never been uploaded. If no plant registered (an outage, bad credentials,
+    # or no plants), OpenPlantbook told us nothing about the upload history.
+    elif tally.registered_plants and dt_util.now(dt.UTC).weekday() == 6:
+        _LOGGER.warning(
+            "Plants sensors data has never been uploaded successfully. This may indicate a problem with the sensors "
+            "or this integration. Please enable OpenPlantbook integration's debug logging for more information. "
+            "You may report this issue via GitHub or support@plantbook.io attaching the debug log if you "
+            "believe it is a bug."
+        )
 
     return None
 
