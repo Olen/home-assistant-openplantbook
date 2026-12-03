@@ -5,8 +5,8 @@
 
 Connects Home Assistant to the [OpenPlantbook API](https://open.plantbook.io/) for searching plant species, fetching care data, and uploading sensor readings. Used as the data backend for the [Plant Monitor](https://github.com/Olen/homeassistant-plant) integration.  To set up plant monitoring and tracking of your plant related sensors, you need to install that integration.
 
-> [!CAUTION]
-> **The next release of OpenPlantbook requires Home Assistant 2026.8 or newer.** Version 1.8.2 is the last release for older Home Assistant versions.
+> [!NOTE]
+> **OpenPlantbook requires Home Assistant 2026.8 or newer.** On older Home Assistant versions, use OpenPlantbook 1.8.2, the last release that supports them.
 
 ---
 
@@ -32,19 +32,23 @@ Connects Home Assistant to the [OpenPlantbook API](https://open.plantbook.io/) f
 
 OpenPlantbook is in the default catalog of the Marketplace (HACS before Home Assistant 2026.11).
 
+<!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Olen&repository=home-assistant-openplantbook&category=integration)
 
 1. Select the button above, or open **Settings** → **Marketplace** (**HACS** before 2026.11) and search for "OpenPlantbook"
 2. Click **Install** (**Download** in HACS)
 3. Restart Home Assistant
+<!-- ha-marketplace:exclude-end -->
 
 > [!NOTE]
 > Until November 2026 the catalog listed a fork of this repository, `slaxor505/home-assistant-openplantbook`. If you installed the fork, uninstall it in the Marketplace (or HACS), install this repository, and restart. Both use the domain `openplantbook`, so your OpenPlantbook configuration is kept.
 
+<!-- ha-marketplace:exclude-start -->
 ### Manual Installation
 
 1. Copy `custom_components/openplantbook/` to your `<config>/custom_components/` directory
 2. Restart Home Assistant
+<!-- ha-marketplace:exclude-end -->
 
 ---
 
@@ -86,7 +90,7 @@ Three diagnostic entities on the **OpenPlantbook** device show how uploads are g
 - **Upload status**: how the latest run went - `uploaded`, `nothing_new`, `failed`, `rate_limited`, or `disabled` when uploading is off - with the time of the run, the plants that could not be registered, and the error.
 - **Last upload**: when data last reached OpenPlantbook, from a successful run or from OpenPlantbook's own record.
 
-On Home Assistant 2026.7 or later there are triggers for automations: `openplantbook.upload_problem_started` and `openplantbook.upload_problem_cleared`, which fire when **Upload problem** turns on and off. On older versions, use a state trigger on that sensor.
+There are two triggers for automations: `openplantbook.upload_problem_started` and `openplantbook.upload_problem_cleared`, which fire when **Upload problem** turns on and off.
 
 The triggers fire when the sensor changes from off to on (or back). A problem that begins while Home Assistant is down, or that is already there when you turn uploading back on, shows on the sensor but does not fire them. To be told about it after a restart, check the sensor when Home Assistant starts:
 
@@ -142,12 +146,24 @@ Available in the integration's Options (click **Configure** after setup).
 - If the path contains `www/` → `image_url` is replaced with a `/local/` reference
 - If the path does **not** contain `www/` → the full OpenPlantbook URL is kept
 
+**Which images are downloaded:**
+- Only `https://` links are followed, and redirects are not
+- The link must end in `.jpg`, `.jpeg`, `.png` or `.webp`, and the server must answer with an image
+- Images larger than 10 MB are skipped
+- The file gets the name of the image file in the link
+
+When an image is skipped or the download fails, `image_url` keeps the OpenPlantbook link and the reason is written to the Home Assistant log.
+
 > [!NOTE]
-> Existing files are never overwritten. The target directory must exist before configuring.
+> Existing files are never overwritten: if the file is already there, it is used as it is. The target directory must exist before configuring.
 
 ---
 
 ## 📡 Actions (Service Calls)
+
+The integration has four actions: `openplantbook.search`, `openplantbook.get`, `openplantbook.clean_cache` and `openplantbook.upload`. They are available as soon as Home Assistant has started, so you can use them in automations and scripts, and test them under **Developer Tools** → **Actions**. They only work once the integration is set up and running; see [Errors](#errors) below.
+
+`search`, `get` and `upload` can also return their result directly to a script with `response_variable`.
 
 ### `openplantbook.search`
 
@@ -158,6 +174,10 @@ action: openplantbook.search
 data:
   alias: Capsicum
 ```
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `alias` | Yes | The text to search for |
 
 Read results from `openplantbook.search_result`:
 
@@ -179,6 +199,18 @@ Number of plants found: 40
   (...)
 ```
 
+Or use the response in a script. It is the same list of `pid` → display name:
+
+```yaml
+- action: openplantbook.search
+  data:
+    alias: Capsicum
+  response_variable: found
+- action: persistent_notification.create
+  data:
+    message: "Found {{ found | count }} plants"
+```
+
 ### `openplantbook.get`
 
 Get detailed data for a single species:
@@ -189,8 +221,16 @@ data:
   species: capsicum annuum
 ```
 
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `species` | Yes | | The species, written exactly as the `pid` from `openplantbook.search` |
+| `include` | No | | Extra data categories, comma-separated (see below) |
+| `cache` | No | `true` | Set to `false` to skip the cache and fetch fresh data from OpenPlantbook |
+
 > [!NOTE]
 > The species string must match exactly the `pid` returned by `openplantbook.search`.
+
+The result is stored as an entity named after the species, such as `openplantbook.capsicum_annuum`, and is also returned as the action's response. Results are cached for 24 hours: asking for the same species again within that time does not call OpenPlantbook. Use `cache: false` when you know the data has changed, or [`openplantbook.clean_cache`](#openplantbookclean_cache) to clear older entries.
 
 #### Extra data categories
 
@@ -225,6 +265,22 @@ Details for plant {{ states('openplantbook.capsicum_annuum') }}
 * Image: {{ state_attr('openplantbook.capsicum_annuum', 'image_url') }}
 ```
 
+### `openplantbook.clean_cache`
+
+Remove cached species data, and the matching `openplantbook.…` entities, older than a number of hours:
+
+```yaml
+action: openplantbook.clean_cache
+data:
+  hours: 6
+```
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `hours` | No | `24` | Minimum age of the entries to remove, in whole hours. `0` removes everything |
+
+`hours` must be a number. Text such as `"six"` is rejected with an error.
+
 ### `openplantbook.upload`
 
 Manually trigger uploading of plant sensor data:
@@ -233,7 +289,19 @@ Manually trigger uploading of plant sensor data:
 action: openplantbook.upload
 ```
 
-Returns `null` if nothing was uploaded or an error occurred. Check the HA log for details.
+If there was nothing new to upload, the response's `result` is `null`. When the rate limit is hit, or something else goes wrong during the upload, the action fails with an error. Either way, the [upload health](#upload-health) entities show how the run went, and the HA log has the details.
+
+### Errors
+
+When an action cannot do its job, it fails with a message you see in the UI, in **Developer Tools**, or in the automation's trace:
+
+| Message | What to do |
+|---------|------------|
+| OpenPlantbook is not set up, or its setup failed. | Add the integration, or check why it did not start under **Settings** → **Devices & Services** |
+| The OpenPlantbook API rate limit was exceeded. Please try again later. | Wait and try again. OpenPlantbook limits how many requests each account can make |
+| OpenPlantbook did not accept the credentials. Please reauthenticate the integration. | Home Assistant asks you to enter the client ID and secret again. Check them at [open.plantbook.io](https://open.plantbook.io/apikey/show/) |
+
+A missing field, such as a `get` without `species`, or an `hours` that is not a number, is rejected before anything is sent to OpenPlantbook.
 
 ---
 

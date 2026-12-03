@@ -7,7 +7,8 @@ pull-request workflow and the **PR labels** that drive our release notes.
 
 ```bash
 uv venv
-uv pip install pytest pytest-cov pytest-homeassistant-custom-component black ruff
+# Lint versions are pinned to match CI (.github/workflows/CI.yml); bump both together
+uv pip install pytest pytest-cov pytest-homeassistant-custom-component "black==26.10.1" "ruff==0.17.6"
 python -m pytest tests/ -q       # tests
 black . --check --diff           # formatting (CI enforces this)
 ruff check .                     # linting (CI enforces this)
