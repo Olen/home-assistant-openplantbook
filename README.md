@@ -5,8 +5,8 @@
 
 Connects Home Assistant to the [OpenPlantbook API](https://open.plantbook.io/) for searching plant species, fetching care data, and uploading sensor readings. Used as the data backend for the [Plant Monitor](https://github.com/Olen/homeassistant-plant) integration.  To set up plant monitoring and tracking of your plant related sensors, you need to install that integration.
 
-> [!CAUTION]
-> **The next release of OpenPlantbook requires Home Assistant 2026.8 or newer.** Version 1.8.2 is the last release for older Home Assistant versions.
+> [!NOTE]
+> **OpenPlantbook requires Home Assistant 2026.8 or newer.** On older Home Assistant versions, use OpenPlantbook 1.8.2, the last release that supports them.
 
 ---
 
