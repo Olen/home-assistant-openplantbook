@@ -23,5 +23,5 @@
     "openplantbook-sdk==0.6.1"
   ],
   "single_config_entry": true,
-  "version": "2026.12.0"
+  "version": "2026.12.1"
 }
