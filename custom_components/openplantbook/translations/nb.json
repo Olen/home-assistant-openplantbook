@@ -1,12 +1,12 @@
 {
     "config": {
         "abort": {
-            "reauth_successful": "Ny autentisering var vellykket",
+            "reauth_successful": "Autentisering på nytt var vellykket",
             "reconfigure_successful": "Omkonfigureringen var vellykket"
         },
         "error": {
-            "cannot_connect": "Kunne ikke koble til",
-            "invalid_auth": "Ugyldig autentisering",
+            "cannot_connect": "Tilkobling mislyktes",
+            "invalid_auth": "Ugyldig godkjenning",
             "unknown": "Uventet feil"
         },
         "step": {
@@ -92,7 +92,7 @@
             "description": "Utløses når opplasting av data fra plantesensorer til OpenPlantbook krever oppmerksomhet: En opplasting har mislyktes, ingen data er mottatt på 3 dager, eller planter kan ikke registreres.",
             "fields": {
                 "for": {
-                    "name": "Varighet",
+                    "name": "I minst",
                     "description": "Hvor lenge problemet må vedvare eller ha vært løst før utløseren aktiveres."
                 }
             }
@@ -102,7 +102,7 @@
             "description": "Utløses når opplasting av data fra plantesensorer til OpenPlantbook fungerer igjen.",
             "fields": {
                 "for": {
-                    "name": "Varighet",
+                    "name": "I minst",
                     "description": "Hvor lenge problemet må vedvare eller ha vært løst før utløseren aktiveres."
                 }
             }
