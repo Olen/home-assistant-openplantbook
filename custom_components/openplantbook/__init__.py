@@ -612,6 +612,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
         _loaded_entry(hass)
         await _async_clean_cache(hass, call.data[ATTR_HOURS])
 
+    def _remove_partial_file(path: str) -> None:
+        """Delete a partly written image (runs in executor)."""
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError:
+            _LOGGER.debug("Could not remove partial image %s", path)
+
     def _write_file(path: str, data: bytes) -> None:
         """Write binary data to a file (runs in executor)."""
         Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -635,10 +642,11 @@ def _async_register_services(hass: HomeAssistant) -> None:
 
         try:
             await hass.async_add_executor_job(_write_file, download_to, data)
-        except PermissionError:
-            _LOGGER.warning(
-                "Cannot write image to %s due to permission error", download_to
-            )
+        except OSError as err:
+            # PermissionError, a full disk, a read-only folder...: keep the
+            # remote image URL and still create the species entity.
+            _LOGGER.warning("Cannot write image to %s: %s", download_to, err)
+            await hass.async_add_executor_job(_remove_partial_file, download_to)
             return False
 
         _LOGGER.debug("Downloading of %s done", url)
