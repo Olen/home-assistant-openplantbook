@@ -1,0 +1,122 @@
+{
+    "config": {
+        "abort": {
+            "reauth_successful": "Herauthenticatie is gelukt",
+            "reconfigure_successful": "Herconfiguratie is gelukt"
+        },
+        "error": {
+            "cannot_connect": "Kan geen verbinding maken",
+            "invalid_auth": "Ongeldige authenticatie",
+            "unknown": "Onverwachte fout"
+        },
+        "step": {
+            "reauth_confirm": {
+                "data": {
+                    "client_id": "Client-ID",
+                    "client_secret": "Secret"
+                },
+                "description": "De inloggegevens voor OpenPlantbook zijn niet meer geldig. Log in bij [OpenPlantbook]({apikey_url}) en vul je API-client-ID en secret in.",
+                "title": "OpenPlantbook opnieuw authenticeren"
+            },
+            "reconfigure": {
+                "data": {
+                    "client_id": "Client-ID",
+                    "client_secret": "Secret"
+                },
+                "description": "Log in bij [OpenPlantbook]({apikey_url}) en vul je API-client-ID en secret in.",
+                "title": "OpenPlantbook opnieuw configureren"
+            },
+            "upload": {
+                "data": {
+                    "upload_data": "Sensorgegevens van planten anoniem uploaden naar OpenPlantbook",
+                    "upload_data_hass_location_coordinates": "De locatie-COÖRDINATEN uit de Home Assistant-configuratie delen",
+                    "upload_data_hass_location_country": "Het locatie-LAND uit de Home Assistant-configuratie delen",
+                    "use_ha_language": "De taal van Home Assistant gebruiken voor internationale gewone plantnamen"
+                },
+                "description": "Upload sensorgegevens van planten naar OpenPlantbook. Overweeg dit aan te zetten om bij te dragen aan een wereldwijd doorzoekbare dataset. [Meer informatie]({sensor_data_url})",
+                "title": "Sensorgegevens van planten uploaden"
+            },
+            "user": {
+                "data": {
+                    "client_id": "Client-ID",
+                    "client_secret": "Secret"
+                },
+                "description": "Log in bij [OpenPlantbook]({apikey_url}) en haal je API-client-ID en secret op."
+            }
+        }
+    },
+    "options": {
+        "error": {
+            "invalid_path": "Ongeldig downloadpad"
+        },
+        "step": {
+            "init": {
+                "data": {
+                    "download_images": "Plantafbeeldingen automatisch downloaden",
+                    "download_path": "Pad om afbeeldingen op te slaan",
+                    "upload_data": "Sensorgegevens van planten anoniem uploaden naar OpenPlantbook",
+                    "upload_data_hass_location_coordinates": "De locatie-COÖRDINATEN uit de Home Assistant-configuratie delen",
+                    "upload_data_hass_location_country": "Het locatie-LAND uit de Home Assistant-configuratie delen",
+                    "use_ha_language": "De taal van Home Assistant gebruiken voor internationale gewone plantnamen"
+                },
+                "description": "Meer informatie over:\n* [Sensorgegevens van planten uploaden]({sensor_data_url}) \n* [Internationale gewone namen]({common_names_url})",
+                "title": "Opties"
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "upload_status": {
+                "name": "Uploadstatus",
+                "state": {
+                    "uploaded": "Geüpload",
+                    "nothing_new": "Niets nieuws",
+                    "failed": "Mislukt",
+                    "rate_limited": "Limiet bereikt",
+                    "disabled": "Uitgeschakeld"
+                }
+            },
+            "last_upload": {
+                "name": "Laatste upload"
+            }
+        },
+        "binary_sensor": {
+            "upload_problem": {
+                "name": "Uploadprobleem"
+            }
+        }
+    },
+    "triggers": {
+        "upload_problem_started": {
+            "name": "Uploadprobleem begonnen",
+            "description": "Triggert wanneer het uploaden van sensorgegevens naar OpenPlantbook aandacht nodig heeft: een upload is mislukt, er zijn 3 dagen geen gegevens binnengekomen, of planten kunnen niet worden geregistreerd.",
+            "fields": {
+                "for": {
+                    "name": "Gedurende",
+                    "description": "Hoe lang het probleem moet bestaan, of weg moet zijn, voordat de trigger afgaat."
+                }
+            }
+        },
+        "upload_problem_cleared": {
+            "name": "Uploadprobleem opgelost",
+            "description": "Triggert wanneer het uploaden van sensorgegevens naar OpenPlantbook weer werkt.",
+            "fields": {
+                "for": {
+                    "name": "Gedurende",
+                    "description": "Hoe lang het probleem moet bestaan, of weg moet zijn, voordat de trigger afgaat."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "not_loaded": {
+            "message": "OpenPlantbook is niet ingesteld, of het instellen is mislukt."
+        },
+        "rate_limited": {
+            "message": "De limiet van de OpenPlantbook-API is overschreden. Probeer het later opnieuw."
+        },
+        "invalid_auth": {
+            "message": "OpenPlantbook heeft de inloggegevens niet geaccepteerd. Authenticeer de integratie opnieuw."
+        }
+    }
+}
