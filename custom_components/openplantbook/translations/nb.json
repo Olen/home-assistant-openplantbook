@@ -1,0 +1,122 @@
+{
+    "config": {
+        "abort": {
+            "reauth_successful": "Ny autentisering var vellykket",
+            "reconfigure_successful": "Omkonfigureringen var vellykket"
+        },
+        "error": {
+            "cannot_connect": "Kunne ikke koble til",
+            "invalid_auth": "Ugyldig autentisering",
+            "unknown": "Uventet feil"
+        },
+        "step": {
+            "reauth_confirm": {
+                "data": {
+                    "client_id": "Klient-ID",
+                    "client_secret": "Klienthemmelighet"
+                },
+                "description": "Påloggingsopplysningene for OpenPlantbook er ikke lenger gyldige. Logg inn på [OpenPlantbook]({apikey_url}) og oppgi klient-ID og klienthemmelighet for API-et.",
+                "title": "Autentiser OpenPlantbook på nytt"
+            },
+            "reconfigure": {
+                "data": {
+                    "client_id": "Klient-ID",
+                    "client_secret": "Klienthemmelighet"
+                },
+                "description": "Logg inn på [OpenPlantbook]({apikey_url}) og oppgi klient-ID og klienthemmelighet for API-et.",
+                "title": "Omkonfigurer OpenPlantbook"
+            },
+            "upload": {
+                "data": {
+                    "upload_data": "Last opp data fra plantesensorer anonymt til OpenPlantbook",
+                    "upload_data_hass_location_coordinates": "Del posisjonskoordinater fra Home Assistant-konfigurasjonen",
+                    "upload_data_hass_location_country": "Del land fra Home Assistant-konfigurasjonen",
+                    "use_ha_language": "Bruk språket i Home Assistant for vanlige plantenavn"
+                },
+                "description": "Last opp data fra plantesensorer til OpenPlantbook. Vurder å aktivere dette for å bidra til et globalt datasett som alle kan utforske. [Mer informasjon]({sensor_data_url})",
+                "title": "Opplasting av data fra plantesensorer"
+            },
+            "user": {
+                "data": {
+                    "client_id": "Klient-ID",
+                    "client_secret": "Klienthemmelighet"
+                },
+                "description": "Logg inn på [OpenPlantbook]({apikey_url}) for å hente klient-ID og klienthemmelighet for API-et."
+            }
+        }
+    },
+    "options": {
+        "error": {
+            "invalid_path": "Ugyldig nedlastingssti"
+        },
+        "step": {
+            "init": {
+                "data": {
+                    "download_images": "Last ned plantebilder automatisk",
+                    "download_path": "Sti for lagring av bilder",
+                    "upload_data": "Last opp data fra plantesensorer anonymt til OpenPlantbook",
+                    "upload_data_hass_location_coordinates": "Del posisjonskoordinater fra Home Assistant-konfigurasjonen",
+                    "upload_data_hass_location_country": "Del land fra Home Assistant-konfigurasjonen",
+                    "use_ha_language": "Bruk språket i Home Assistant for vanlige plantenavn"
+                },
+                "description": "Mer informasjon om:\n* [Opplasting av data fra plantesensorer]({sensor_data_url})\n* [Vanlige plantenavn på ulike språk]({common_names_url})",
+                "title": "Innstillinger"
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "upload_status": {
+                "name": "Opplastingsstatus",
+                "state": {
+                    "uploaded": "Lastet opp",
+                    "nothing_new": "Ingen nye data",
+                    "failed": "Mislyktes",
+                    "rate_limited": "Forespørselsgrense nådd",
+                    "disabled": "Deaktivert"
+                }
+            },
+            "last_upload": {
+                "name": "Siste opplasting"
+            }
+        },
+        "binary_sensor": {
+            "upload_problem": {
+                "name": "Opplastingsproblem"
+            }
+        }
+    },
+    "triggers": {
+        "upload_problem_started": {
+            "name": "Opplastingsproblem oppstod",
+            "description": "Utløses når opplasting av data fra plantesensorer til OpenPlantbook krever oppmerksomhet: En opplasting har mislyktes, ingen data er mottatt på 3 dager, eller planter kan ikke registreres.",
+            "fields": {
+                "for": {
+                    "name": "Varighet",
+                    "description": "Hvor lenge problemet må vedvare eller ha vært løst før utløseren aktiveres."
+                }
+            }
+        },
+        "upload_problem_cleared": {
+            "name": "Opplastingsproblem løst",
+            "description": "Utløses når opplasting av data fra plantesensorer til OpenPlantbook fungerer igjen.",
+            "fields": {
+                "for": {
+                    "name": "Varighet",
+                    "description": "Hvor lenge problemet må vedvare eller ha vært løst før utløseren aktiveres."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "not_loaded": {
+            "message": "OpenPlantbook er ikke konfigurert, eller oppsettet har mislyktes."
+        },
+        "rate_limited": {
+            "message": "Grensen for antall forespørsler til OpenPlantbook-API-et er overskredet. Prøv igjen senere."
+        },
+        "invalid_auth": {
+            "message": "OpenPlantbook godtok ikke påloggingsopplysningene. Autentiser integrasjonen på nytt."
+        }
+    }
+}
