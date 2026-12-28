@@ -1,0 +1,122 @@
+{
+    "config": {
+        "abort": {
+            "reauth_successful": "A reautenticação foi concluída com sucesso",
+            "reconfigure_successful": "A reconfiguração foi concluída com sucesso"
+        },
+        "error": {
+            "cannot_connect": "Falha na ligação",
+            "invalid_auth": "Autenticação inválida",
+            "unknown": "Erro inesperado"
+        },
+        "step": {
+            "reauth_confirm": {
+                "data": {
+                    "client_id": "ID de cliente",
+                    "client_secret": "Segredo"
+                },
+                "description": "As credenciais do OpenPlantbook já não são válidas. Inicia sessão no [OpenPlantbook]({apikey_url}) e introduz o ID de cliente e o segredo da API.",
+                "title": "Reautenticar o OpenPlantbook"
+            },
+            "reconfigure": {
+                "data": {
+                    "client_id": "ID de cliente",
+                    "client_secret": "Segredo"
+                },
+                "description": "Inicia sessão no [OpenPlantbook]({apikey_url}) e introduz o ID de cliente e o segredo da API.",
+                "title": "Reconfigurar o OpenPlantbook"
+            },
+            "upload": {
+                "data": {
+                    "upload_data": "Enviar anonimamente os dados dos sensores das plantas para o OpenPlantbook",
+                    "upload_data_hass_location_coordinates": "Partilhar as COORDENADAS da localização definida na configuração do Home Assistant",
+                    "upload_data_hass_location_country": "Partilhar o PAÍS da localização definida na configuração do Home Assistant",
+                    "use_ha_language": "Usar o idioma do Home Assistant para os nomes comuns internacionais das plantas"
+                },
+                "description": "Envia os dados dos sensores das plantas para o OpenPlantbook. Considera ativar esta opção para ajudar a criar um conjunto de dados mundial que todos podem consultar. [Mais informações]({sensor_data_url})",
+                "title": "Envio dos dados dos sensores das plantas"
+            },
+            "user": {
+                "data": {
+                    "client_id": "ID de cliente",
+                    "client_secret": "Segredo"
+                },
+                "description": "Inicia sessão no [OpenPlantbook]({apikey_url}) e obtém o ID de cliente e o segredo da API."
+            }
+        }
+    },
+    "options": {
+        "error": {
+            "invalid_path": "Caminho de transferência inválido"
+        },
+        "step": {
+            "init": {
+                "data": {
+                    "download_images": "Transferir automaticamente as imagens das plantas",
+                    "download_path": "Caminho onde guardar as imagens",
+                    "upload_data": "Enviar anonimamente os dados dos sensores das plantas para o OpenPlantbook",
+                    "upload_data_hass_location_coordinates": "Partilhar as COORDENADAS da localização definida na configuração do Home Assistant",
+                    "upload_data_hass_location_country": "Partilhar o PAÍS da localização definida na configuração do Home Assistant",
+                    "use_ha_language": "Usar o idioma do Home Assistant para os nomes comuns internacionais das plantas"
+                },
+                "description": "Mais informações sobre:\n* [Envio dos dados dos sensores das plantas]({sensor_data_url}) \n* [Nomes comuns internacionais]({common_names_url})",
+                "title": "Opções"
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "upload_status": {
+                "name": "Estado do envio",
+                "state": {
+                    "uploaded": "Enviado",
+                    "nothing_new": "Nada de novo",
+                    "failed": "Falhou",
+                    "rate_limited": "Limite de pedidos atingido",
+                    "disabled": "Desativado"
+                }
+            },
+            "last_upload": {
+                "name": "Último envio"
+            }
+        },
+        "binary_sensor": {
+            "upload_problem": {
+                "name": "Problema no envio"
+            }
+        }
+    },
+    "triggers": {
+        "upload_problem_started": {
+            "name": "Problema no envio começou",
+            "description": "É acionado quando o envio dos dados dos sensores das plantas para o OpenPlantbook precisa de atenção: um envio falhou, não chegaram dados há 3 dias ou não é possível registar as plantas.",
+            "fields": {
+                "for": {
+                    "name": "Durante",
+                    "description": "Quanto tempo o problema tem de durar, ou de estar resolvido, antes de o acionador disparar."
+                }
+            }
+        },
+        "upload_problem_cleared": {
+            "name": "Problema no envio resolvido",
+            "description": "É acionado quando o envio dos dados dos sensores das plantas para o OpenPlantbook volta a funcionar.",
+            "fields": {
+                "for": {
+                    "name": "Durante",
+                    "description": "Quanto tempo o problema tem de durar, ou de estar resolvido, antes de o acionador disparar."
+                }
+            }
+        }
+    },
+    "exceptions": {
+        "not_loaded": {
+            "message": "O OpenPlantbook não está configurado, ou a configuração falhou."
+        },
+        "rate_limited": {
+            "message": "O limite de pedidos da API do OpenPlantbook foi excedido. Tenta novamente mais tarde."
+        },
+        "invalid_auth": {
+            "message": "O OpenPlantbook não aceitou as credenciais. Volta a autenticar a integração."
+        }
+    }
+}
