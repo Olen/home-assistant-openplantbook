@@ -310,6 +310,7 @@ class TestReconfigureFlow:
             domain=DOMAIN,
             data={CONF_CLIENT_ID: "old_id", CONF_CLIENT_SECRET: "old_secret"},
             unique_id="old_id",
+            minor_version=2,
         )
         entry.add_to_hass(hass)
 
@@ -345,6 +346,7 @@ class TestReconfigureFlow:
             domain=DOMAIN,
             data={CONF_CLIENT_ID: "old_id", CONF_CLIENT_SECRET: "old_secret"},
             unique_id="old_id",
+            minor_version=2,
         )
         entry.add_to_hass(hass)
 
