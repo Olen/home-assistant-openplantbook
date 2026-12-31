@@ -8,6 +8,9 @@
     "@Olen"
   ],
   "config_flow": true,
+  "connectivity": [
+    "cloud"
+  ],
   "dependencies": [
     "history",
     "recorder"
