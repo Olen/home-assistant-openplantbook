@@ -1,0 +1,122 @@
+{
+  "config": {
+    "abort": {
+      "reauth_successful": "Berriro autentifikatu da",
+      "reconfigure_successful": "Berriro konfiguratu da"
+    },
+    "error": {
+      "cannot_connect": "Ezin izan da konektatu",
+      "invalid_auth": "Autentifikazio baliogabea",
+      "unknown": "Ustekabeko errorea"
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "client_id": "Bezero-IDa",
+          "client_secret": "Sekretua"
+        },
+        "description": "OpenPlantbook-eko kredentzialak ez dira baliozkoak jada. Hasi saioa [OpenPlantbook]({apikey_url}) zerbitzuan eta idatzi zure APIaren bezero-IDa eta sekretua.",
+        "title": "Berriro autentifikatu OpenPlantbook"
+      },
+      "reconfigure": {
+        "data": {
+          "client_id": "Bezero-IDa",
+          "client_secret": "Sekretua"
+        },
+        "description": "Hasi saioa [OpenPlantbook]({apikey_url}) zerbitzuan eta idatzi zure APIaren bezero-IDa eta sekretua.",
+        "title": "Berriro konfiguratu OpenPlantbook"
+      },
+      "upload": {
+        "data": {
+          "upload_data": "Igo landare-sentsoreen datuak OpenPlantbook-era modu anonimoan",
+          "upload_data_hass_location_coordinates": "Partekatu Home Assistant-en konfigurazioko kokapenaren KOORDENATUAK",
+          "upload_data_hass_location_country": "Partekatu Home Assistant-en konfigurazioko kokapenaren HERRIALDEA",
+          "use_ha_language": "Erabili Home Assistant-en hizkuntza landareen nazioarteko izen arruntetarako"
+        },
+        "description": "Igo landare-sentsoreen datuak OpenPlantbook-era. Kontuan hartu hau gaitzeko aukera, mundu osoan arakatu daitekeen datu-multzo bat sortzen laguntzeko. [Informazio gehiago]({sensor_data_url})",
+        "title": "Landare-sentsoreen datuen igoera"
+      },
+      "user": {
+        "data": {
+          "client_id": "Bezero-IDa",
+          "client_secret": "Sekretua"
+        },
+        "description": "Hasi saioa [OpenPlantbook]({apikey_url}) zerbitzuan eta lortu zure APIaren bezero-IDa eta sekretua."
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "invalid_path": "Deskarga-bide baliogabea"
+    },
+    "step": {
+      "init": {
+        "data": {
+          "download_images": "Deskargatu landareen irudiak automatikoki",
+          "download_path": "Irudiak gordetzeko bidea",
+          "upload_data": "Igo landare-sentsoreen datuak OpenPlantbook-era modu anonimoan",
+          "upload_data_hass_location_coordinates": "Partekatu Home Assistant-en konfigurazioko kokapenaren KOORDENATUAK",
+          "upload_data_hass_location_country": "Partekatu Home Assistant-en konfigurazioko kokapenaren HERRIALDEA",
+          "use_ha_language": "Erabili Home Assistant-en hizkuntza landareen nazioarteko izen arruntetarako"
+        },
+        "description": "Informazio gehiago:\n* [Landare-sentsoreen datuen igoera]({sensor_data_url}) \n* [Nazioarteko izen arruntak]({common_names_url})",
+        "title": "Aukerak"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "upload_status": {
+        "name": "Igoeraren egoera",
+        "state": {
+          "uploaded": "Igota",
+          "nothing_new": "Ezer berririk ez",
+          "failed": "Huts egin du",
+          "rate_limited": "Eskaera-mugara iritsita",
+          "disabled": "Desgaituta"
+        }
+      },
+      "last_upload": {
+        "name": "Azken igoera"
+      }
+    },
+    "binary_sensor": {
+      "upload_problem": {
+        "name": "Igoera-arazoa"
+      }
+    }
+  },
+  "triggers": {
+    "upload_problem_started": {
+      "name": "Igoera-arazoa hasi da",
+      "description": "Landare-sentsoreen datuak OpenPlantbook-era igotzeak arreta behar duenean abiarazten da: igoera batek huts egin du, 3 egunetan ez da daturik iritsi, edo ezin dira landareak erregistratu.",
+      "fields": {
+        "for": {
+          "name": "Iraupena",
+          "description": "Arazoak zenbat denbora iraun behar duen, edo desagertuta zenbat denboraz egon behar duen, abiarazlea aktibatu aurretik."
+        }
+      }
+    },
+    "upload_problem_cleared": {
+      "name": "Igoera-arazoa konpondu da",
+      "description": "Landare-sentsoreen datuak OpenPlantbook-era igotzeak berriro funtzionatzen duenean abiarazten da.",
+      "fields": {
+        "for": {
+          "name": "Iraupena",
+          "description": "Arazoak zenbat denbora iraun behar duen, edo desagertuta zenbat denboraz egon behar duen, abiarazlea aktibatu aurretik."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "OpenPlantbook ez dago konfiguratuta, edo haren konfigurazioak huts egin du."
+    },
+    "rate_limited": {
+      "message": "OpenPlantbook-en APIaren eskaera-muga gainditu da. Saiatu berriro geroago."
+    },
+    "invalid_auth": {
+      "message": "OpenPlantbook-ek ez ditu kredentzialak onartu. Autentifikatu berriro integrazioa."
+    }
+  }
+}

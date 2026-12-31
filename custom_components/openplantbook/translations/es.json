@@ -1,0 +1,122 @@
+{
+  "config": {
+    "abort": {
+      "reauth_successful": "La reautenticación se ha realizado correctamente",
+      "reconfigure_successful": "La reconfiguración se ha realizado correctamente"
+    },
+    "error": {
+      "cannot_connect": "No se ha podido conectar",
+      "invalid_auth": "Autenticación no válida",
+      "unknown": "Error inesperado"
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "client_id": "ID de cliente",
+          "client_secret": "Secreto"
+        },
+        "description": "Las credenciales de OpenPlantbook ya no son válidas. Inicia sesión en [OpenPlantbook]({apikey_url}) e introduce el ID de cliente y el secreto de tu API.",
+        "title": "Volver a autenticar OpenPlantbook"
+      },
+      "reconfigure": {
+        "data": {
+          "client_id": "ID de cliente",
+          "client_secret": "Secreto"
+        },
+        "description": "Inicia sesión en [OpenPlantbook]({apikey_url}) e introduce el ID de cliente y el secreto de tu API.",
+        "title": "Reconfigurar OpenPlantbook"
+      },
+      "upload": {
+        "data": {
+          "upload_data": "Subir de forma anónima los datos de los sensores de plantas a OpenPlantbook",
+          "upload_data_hass_location_coordinates": "Compartir las COORDENADAS de la ubicación de la configuración de Home Assistant",
+          "upload_data_hass_location_country": "Compartir el PAÍS de la ubicación de la configuración de Home Assistant",
+          "use_ha_language": "Usar el idioma de Home Assistant para los nombres comunes internacionales de las plantas"
+        },
+        "description": "Sube los datos de los sensores de plantas a OpenPlantbook. Considera activarlo para contribuir a crear un conjunto de datos consultable en todo el mundo. [Más información]({sensor_data_url})",
+        "title": "Subida de datos de los sensores de plantas"
+      },
+      "user": {
+        "data": {
+          "client_id": "ID de cliente",
+          "client_secret": "Secreto"
+        },
+        "description": "Inicia sesión en [OpenPlantbook]({apikey_url}) y obtén el ID de cliente y el secreto de tu API."
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "invalid_path": "Ruta de descarga no válida"
+    },
+    "step": {
+      "init": {
+        "data": {
+          "download_images": "Descargar automáticamente imágenes de las plantas",
+          "download_path": "Ruta para guardar las imágenes",
+          "upload_data": "Subir de forma anónima los datos de los sensores de plantas a OpenPlantbook",
+          "upload_data_hass_location_coordinates": "Compartir las COORDENADAS de la ubicación de la configuración de Home Assistant",
+          "upload_data_hass_location_country": "Compartir el PAÍS de la ubicación de la configuración de Home Assistant",
+          "use_ha_language": "Usar el idioma de Home Assistant para los nombres comunes internacionales de las plantas"
+        },
+        "description": "Más información sobre:\n* [Subida de datos de los sensores de plantas]({sensor_data_url}) \n* [Nombres comunes internacionales]({common_names_url})",
+        "title": "Opciones"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "upload_status": {
+        "name": "Estado de la subida",
+        "state": {
+          "uploaded": "Subido",
+          "nothing_new": "Nada nuevo",
+          "failed": "Fallido",
+          "rate_limited": "Límite de solicitudes alcanzado",
+          "disabled": "Desactivado"
+        }
+      },
+      "last_upload": {
+        "name": "Última subida"
+      }
+    },
+    "binary_sensor": {
+      "upload_problem": {
+        "name": "Problema de subida"
+      }
+    }
+  },
+  "triggers": {
+    "upload_problem_started": {
+      "name": "Problema de subida iniciado",
+      "description": "Se activa cuando la subida de datos de los sensores de plantas a OpenPlantbook requiere atención: una subida ha fallado, no han llegado datos en 3 días o no se pueden registrar plantas.",
+      "fields": {
+        "for": {
+          "name": "Durante",
+          "description": "Cuánto tiempo debe durar el problema, o haber desaparecido, antes de que se active el desencadenador."
+        }
+      }
+    },
+    "upload_problem_cleared": {
+      "name": "Problema de subida resuelto",
+      "description": "Se activa cuando la subida de datos de los sensores de plantas a OpenPlantbook vuelve a funcionar.",
+      "fields": {
+        "for": {
+          "name": "Durante",
+          "description": "Cuánto tiempo debe durar el problema, o haber desaparecido, antes de que se active el desencadenador."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "OpenPlantbook no está configurado o su configuración ha fallado."
+    },
+    "rate_limited": {
+      "message": "Se ha superado el límite de solicitudes de la API de OpenPlantbook. Vuelve a intentarlo más tarde."
+    },
+    "invalid_auth": {
+      "message": "OpenPlantbook no ha aceptado las credenciales. Vuelve a autenticar la integración."
+    }
+  }
+}
