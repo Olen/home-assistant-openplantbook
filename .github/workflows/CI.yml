@@ -87,7 +87,11 @@ jobs:
 
       - name: Install pytest-homeassistant-custom-component
         if: matrix.test-package != 'official'
-        run: uv pip install --system --no-cache "pytest-homeassistant-custom-component${{ matrix.pytest-ha-version }}"
+        # The test plugin patches habluetooth, so it needs the version HA pins.
+        run: |
+          uv pip install --system --no-cache "pytest-homeassistant-custom-component${{ matrix.pytest-ha-version }}"
+          HA_DIR=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent)")
+          uv pip install --system --no-cache habluetooth --constraint "${HA_DIR}/package_constraints.txt"
 
       - name: Install the newest HA and the matching pytest-homeassistant
         if: matrix.test-package == 'official'
